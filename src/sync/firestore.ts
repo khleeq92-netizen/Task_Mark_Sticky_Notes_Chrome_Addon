@@ -29,7 +29,10 @@ export class CloudError extends Error {
 }
 
 const PAGE = 300;
-const MAX_DOC_CHARS = 300_000; // stays under Firestore's 1 MiB document limit even for 3-byte characters
+// Firestore allows 1 MiB per document; the record JSON is measured in real UTF-8
+// bytes (pasted images are plain ASCII), leaving room for the other fields.
+const MAX_DOC_BYTES = 1_000_000;
+const utf8 = new TextEncoder();
 const PART_CHARS = 250_000;
 
 export class FirestoreRemote implements Remote {
@@ -95,7 +98,7 @@ export class FirestoreRemote implements Remote {
     };
     for (const record of records) {
       const json = JSON.stringify(record);
-      if (json.length > MAX_DOC_CHARS) {
+      if (utf8.encode(json).length > MAX_DOC_BYTES) {
         tooLarge.push(record.id);
         continue;
       }

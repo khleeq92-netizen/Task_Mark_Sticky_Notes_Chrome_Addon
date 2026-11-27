@@ -112,3 +112,24 @@ describe('record validation', () => {
     expect((task as any).subtasks).toHaveLength(1);
   });
 });
+
+describe('images in notes', () => {
+  const tiny = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
+  it('keeps pictures pasted into the note', () => {
+    const out = sanitizeHtml(`<p>Look:</p><img src="${tiny}" alt="Screenshot">`);
+    expect(out).toContain(`<img src="${tiny}" alt="Screenshot">`);
+  });
+
+  it('drops images from the web and anything unsafe on an image', () => {
+    expect(sanitizeHtml('<img src="https://tracker.example/pixel.gif">')).toBe('');
+    expect(sanitizeHtml('<img src="javascript:alert(1)">')).toBe('');
+    expect(sanitizeHtml('<img src="data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=">')).toBe('');
+    const out = sanitizeHtml(`<img src="${tiny}" onerror="alert(1)" style="width:9999px" width="5">`);
+    expect(out).toBe(`<img src="${tiny}">`);
+  });
+
+  it('exports pictures to Markdown', () => {
+    expect(htmlToMarkdown(`<p>Before</p><img src="${tiny}" alt="Chart">`)).toContain(`![Chart](${tiny})`);
+  });
+});

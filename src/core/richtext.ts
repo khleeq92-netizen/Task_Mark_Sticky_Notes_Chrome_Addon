@@ -1,3 +1,4 @@
+import { imageToDataUrl, isImage, NOTE_SYNC_LIMIT_BYTES, noteBytes } from './images';
 import { sanitizeHtml } from './sanitize';
 import { FONTS, type FontKey } from './types';
 
@@ -77,8 +78,79 @@ export function runCommand(editor: HTMLElement, command: RichCommand, value?: st
   editor.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
-/** Wires checklist ticking, safe paste and change notification onto an editable element. */
-export function bindEditor(editor: HTMLElement, onChange: () => void): () => void {
+function selectionIn(editor: HTMLElement): Selection | null {
+  const root = editor.getRootNode() as any;
+  return typeof root.getSelection === 'function' ? root.getSelection() : document.getSelection();
+}
+
+/** The caret position inside the editor, if there is one, so it can be restored later. */
+export function saveCaret(editor: HTMLElement): Range | null {
+  const selection = selectionIn(editor);
+  if (!selection?.rangeCount) return null;
+  const range = selection.getRangeAt(0);
+  return editor.contains(range.commonAncestorContainer) ? range.cloneRange() : null;
+}
+
+function restoreCaret(editor: HTMLElement, range: Range | null) {
+  editor.focus();
+  const selection = selectionIn(editor);
+  if (!selection) return;
+  if (range && editor.contains(range.commonAncestorContainer)) {
+    selection.removeAllRanges();
+    selection.addRange(range);
+  } else if (!saveCaret(editor)) {
+    // No caret in the editor: put it at the end.
+    const end = document.createRange();
+    end.selectNodeContents(editor);
+    end.collapse(false);
+    selection.removeAllRanges();
+    selection.addRange(end);
+  }
+}
+
+/**
+ * Inserts image files (screenshots) at the caret, scaled down so the note stays
+ * small enough to sync. Returns how many were added.
+ */
+export async function insertImages(editor: HTMLElement, files: Iterable<File>, notify?: (message: string) => void, at?: Range | null): Promise<number> {
+  const images = [...files].filter(isImage);
+  if (!images.length) {
+    notify?.('Only image files can be added to a note.');
+    return 0;
+  }
+  const caret = at ?? saveCaret(editor);
+  const urls: string[] = [];
+  for (const file of images) {
+    try {
+      urls.push(await imageToDataUrl(file));
+    } catch {
+      notify?.('That image could not be read.');
+    }
+  }
+  if (!urls.length) return 0;
+  restoreCaret(editor, caret);
+  exec('insertHTML', urls.map((src) => `<img src="${src}" alt="Image"><br>`).join(''));
+  if (noteBytes(editor.innerHTML) > NOTE_SYNC_LIMIT_BYTES) {
+    notify?.('This note is now too large to sync, so it stays on this computer. Move some images to another note to sync it.');
+  }
+  return urls.length;
+}
+
+/** Opens the file picker and inserts the chosen images at the caret. */
+export function pickImages(editor: HTMLElement, notify?: (message: string) => void) {
+  const caret = saveCaret(editor);
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = 'image/*';
+  input.multiple = true;
+  input.addEventListener('change', () => {
+    if (input.files?.length) void insertImages(editor, input.files, notify, caret);
+  });
+  input.click();
+}
+
+/** Wires checklist ticking, safe paste, image paste/drop and change notification onto an editable element. */
+export function bindEditor(editor: HTMLElement, onChange: () => void, notify?: (message: string) => void): () => void {
   const onClick = (event: MouseEvent) => {
     const li = (event.target as HTMLElement).closest?.('li');
     if (!li || !li.parentElement?.classList.contains('checklist')) return;
@@ -96,17 +168,46 @@ export function bindEditor(editor: HTMLElement, onChange: () => void): () => voi
   const onPaste = (event: ClipboardEvent) => {
     if (!event.clipboardData) return;
     event.preventDefault();
+    // A screenshot or a copied image: insert the picture itself.
+    const files = [...event.clipboardData.files].filter(isImage);
+    if (files.length) {
+      void insertImages(editor, files, notify);
+      return;
+    }
     const html = event.clipboardData.getData('text/html');
     if (html) exec('insertHTML', sanitizeHtml(html));
     else exec('insertText', event.clipboardData.getData('text/plain'));
   };
+  const hasFiles = (event: DragEvent) => !!event.dataTransfer?.types.includes('Files');
+  const onDragOver = (event: DragEvent) => {
+    if (hasFiles(event)) event.preventDefault();
+  };
+  const onDrop = (event: DragEvent) => {
+    if (!hasFiles(event) || !event.dataTransfer) return;
+    event.preventDefault();
+    // Drop where the pointer is, when the browser can tell us.
+    const doc = document as any;
+    let at: Range | null = null;
+    const root = editor.getRootNode();
+    const position = doc.caretPositionFromPoint?.(event.clientX, event.clientY, root instanceof ShadowRoot ? { shadowRoots: [root] } : undefined);
+    if (position && editor.contains(position.offsetNode)) {
+      at = document.createRange();
+      at.setStart(position.offsetNode, position.offset);
+      at.collapse(true);
+    }
+    void insertImages(editor, event.dataTransfer.files, notify, at);
+  };
   editor.addEventListener('click', onClick);
   editor.addEventListener('input', onInput);
   editor.addEventListener('paste', onPaste);
+  editor.addEventListener('dragover', onDragOver);
+  editor.addEventListener('drop', onDrop);
   return () => {
     editor.removeEventListener('click', onClick);
     editor.removeEventListener('input', onInput);
     editor.removeEventListener('paste', onPaste);
+    editor.removeEventListener('dragover', onDragOver);
+    editor.removeEventListener('drop', onDrop);
   };
 }
 
@@ -134,4 +235,5 @@ export const CONTENT_CSS = `
 .jh-content blockquote { margin: .4em 0; padding-left: .8em; border-left: 3px solid currentColor; opacity: .85; }
 .jh-content a { color: inherit; text-decoration: underline; }
 .jh-content hr { border: 0; border-top: 1px solid currentColor; opacity: .3; margin: .6em 0; }
+.jh-content img { display: block; max-width: 100%; height: auto; margin: .4em 0; border-radius: 6px; box-shadow: 0 1px 4px rgba(0,0,0,.18); }
 `;

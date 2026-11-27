@@ -7,11 +7,12 @@ const ALLOWED: Record<string, string[]> = {
   UL: ['class'], OL: [], LI: ['data-checked'],
   FONT: ['size', 'face', 'color'],
   A: ['href'], BLOCKQUOTE: [], PRE: [], CODE: [],
+  IMG: ['src', 'alt'],
 };
 
 const DROP = new Set([
   'SCRIPT', 'STYLE', 'IFRAME', 'OBJECT', 'EMBED', 'LINK', 'META', 'NOSCRIPT', 'TEMPLATE', 'SVG', 'MATH',
-  'FORM', 'INPUT', 'BUTTON', 'TEXTAREA', 'SELECT', 'VIDEO', 'AUDIO', 'IMG', 'PICTURE', 'SOURCE', 'HEAD', 'TITLE', 'BASE',
+  'FORM', 'INPUT', 'BUTTON', 'TEXTAREA', 'SELECT', 'VIDEO', 'AUDIO', 'PICTURE', 'SOURCE', 'HEAD', 'TITLE', 'BASE',
 ]);
 
 const BLOCKS = new Set(['TABLE', 'TR', 'SECTION', 'ARTICLE', 'HEADER', 'FOOTER', 'MAIN', 'ASIDE', 'NAV', 'H4', 'H5', 'H6', 'DL', 'DT', 'DD', 'FIGURE']);
@@ -25,6 +26,12 @@ function attributeOk(tag: string, name: string, value: string): boolean {
       return value === 'true';
     case 'href':
       return /^(https?:|mailto:)/i.test(value.trim());
+    case 'src':
+      // Only pictures stored inside the note. Images from the web are dropped, so
+      // opening a note never contacts another site.
+      return /^data:image\/(png|jpeg|webp|gif);base64,[a-z0-9+/=\s]+$/i.test(value);
+    case 'alt':
+      return value.length <= 200;
     case 'size':
       return /^[1-7]$/.test(value);
     case 'face':
@@ -59,6 +66,10 @@ function clean(node: Element, doc: Document) {
       continue;
     }
     for (const attr of [...el.attributes]) if (!attributeOk(tag, attr.name.toLowerCase(), attr.value)) el.removeAttribute(attr.name);
+    if (tag === 'IMG' && !el.hasAttribute('src')) {
+      el.remove(); // a web image or anything else we do not keep
+      continue;
+    }
     if (tag === 'A') {
       el.setAttribute('target', '_blank');
       el.setAttribute('rel', 'noopener noreferrer');

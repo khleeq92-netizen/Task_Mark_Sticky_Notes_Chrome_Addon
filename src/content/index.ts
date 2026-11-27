@@ -1,7 +1,7 @@
 import { addDays, today } from '../core/dates';
 import { getRecords, getStickyIds, save, watchRecords } from '../core/db';
 import { escapeHtml, hostOf, normalizeUrl, noteMatchesUrl, noteTitle } from '../core/notes';
-import { bindEditor, CONTENT_CSS, editorText, runCommand, type RichCommand } from '../core/richtext';
+import { bindEditor, CONTENT_CSS, editorText, pickImages, runCommand, type RichCommand } from '../core/richtext';
 import { sanitizeHtml } from '../core/sanitize';
 import { loadSettings } from '../core/settings';
 import { FONTS, newNote, newTask, NOTE_COLORS, NOTE_HEX, PRIORITIES, type Note, type NoteScope, type Priority } from '../core/types';
@@ -184,10 +184,14 @@ function createView(initial: Note, index: number): View {
     button.addEventListener('click', () => runCommand(body, tool.cmd));
     tools.append(button);
   }
+  const imageButton = h('button', { class: 'ib', title: 'Insert image (or paste a screenshot)', 'aria-label': 'Insert image', text: '🖼' });
+  imageButton.addEventListener('mousedown', (e) => e.preventDefault());
+  imageButton.addEventListener('click', () => pickImages(body, (message) => toast(message)));
+  tools.append(imageButton);
 
   body.innerHTML = sanitizeHtml(note.html);
   title.value = note.title;
-  bindEditor(body, () => commit({ html: sanitizeHtml(body.innerHTML), text: editorText(body) }));
+  bindEditor(body, () => commit({ html: sanitizeHtml(body.innerHTML), text: editorText(body) }), (message) => toast(message));
   title.addEventListener('input', () => commit({ title: title.value }));
   minBtn.addEventListener('click', () => {
     commit({ minimized: !note.minimized }, 0);

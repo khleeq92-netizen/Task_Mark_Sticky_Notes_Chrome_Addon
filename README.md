@@ -12,7 +12,7 @@ Works in Chrome on **Windows and macOS** (same package for both). Requires Chrom
 
 You can install from the ZIP or from the `dist/` folder — they contain the same build.
 
-1. Unzip `task-mark-stickynote-extension-v2.2.0.zip` to a folder you will keep (for example `Documents/Task-Mark-stickynote`).
+1. Unzip `task-mark-stickynote-extension-v2.3.0.zip` to a folder you will keep (for example `Documents/Task-Mark-stickynote`).
    Or skip this and use the `dist/` folder inside this project.
 2. Open `chrome://extensions` in Chrome.
 3. Turn on **Developer mode** (top right).
@@ -36,6 +36,7 @@ The steps are identical on Windows and Mac. To update later, replace the folder'
 ### Notes
 
 - Rich text: bold, italic, underline, headings, bullet and numbered lists, checklists, fonts and sizes. Saves as you type.
+- **Screenshots and images:** paste a screenshot (Cmd/Ctrl+V), drag an image in, or use the image button — in the hub editor and in floating notes. Images are scaled to at most 1600 px and stored as WebP inside the note, so they work offline and sync.
 - Colors, folders, pin, favorite, search, filters and sorting.
 - **Select several at once:** press **Select**, tick notes (or **Select all** of what the filters show) and move them to the trash in one go, with Undo.
 - **Float on web pages:** attach a note to one page, a whole site, or every website. Floating notes can be dragged, resized, minimized, recolored and edited in place.
@@ -181,7 +182,7 @@ The extension does not read page content or browsing history. The content script
 
 ## Test status
 
-- 48 unit tests pass.
-- 43 end-to-end checks pass against the built extension (Chrome 157 on macOS, Chromium on Linux): service worker, commands, alarms, floating notes (create, type, format, drag, reload, per-page scoping), quick task, reminder scheduling, the reminder pop-up window, chime, snooze and test reminder, hub/popup/side-panel pages, side-panel open/close tracking, live shortcuts list, dialogs that scroll, live updates between hub and page.
+- 51 unit tests pass.
+- 44 end-to-end checks pass against the built extension (Chrome 157 on macOS, Chromium on Linux): service worker, commands, alarms, floating notes (create, type, format, drag, reload, per-page scoping), quick task, reminder scheduling, the reminder pop-up window, chime, snooze and test reminder, hub/popup/side-panel pages, side-panel open/close tracking, live shortcuts list, dialogs that scroll, live updates between hub and page.
 - Cloud sync is covered by tests against a simulated cloud and by request-format tests. **It has not been run against a live Firebase project**, because that needs your credentials. After setup, follow the checklist at the end of [docs/FIREBASE_SETUP.md](docs/FIREBASE_SETUP.md).
 - Not run on Windows yet. Nothing in the extension is OS-specific, but it has only been executed on macOS.

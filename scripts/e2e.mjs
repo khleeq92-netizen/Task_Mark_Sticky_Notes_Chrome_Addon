@@ -282,6 +282,33 @@ try {
   check('Test reminder opens and closes the reminder window', testText === 'This is a test reminder' && !!testGone);
   await settingsPage.close();
 
+  // ---- pasting a screenshot into a floating note ----
+  await page.bringToFront();
+  const pasted = await page.evaluate(async () => {
+    const body = document.querySelector('jot-hub-notes').shadowRoot.querySelector('.body');
+    const c = document.createElement('canvas');
+    c.width = 2400;
+    c.height = 1400;
+    const g = c.getContext('2d');
+    g.fillStyle = '#eef';
+    g.fillRect(0, 0, 2400, 1400);
+    g.fillStyle = '#333';
+    g.font = '40px sans-serif';
+    for (let i = 0; i < 20; i++) g.fillText(`Line ${i} of a screenshot`, 60, 80 + i * 60);
+    const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+    body.focus();
+    const dt = new DataTransfer();
+    dt.items.add(new File([blob], 'shot.png', { type: 'image/png' }));
+    body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+    return true;
+  });
+  const shownImage = await until(() => page.evaluate(() => {
+    const img = document.querySelector('jot-hub-notes').shadowRoot.querySelector('.body img');
+    return img?.complete && img.naturalWidth ? { width: img.naturalWidth, webp: img.src.startsWith('data:image/webp') } : null;
+  }));
+  const savedImage = await until(async () => (await records()).some((r) => r.type === 'note' && !r.deletedAt && r.html.includes('<img src="data:image/webp')));
+  check('a pasted screenshot appears in the note, is shrunk, and is saved', !!pasted && shownImage?.width === 1600 && shownImage.webp && !!savedImage, shownImage ? `${shownImage.width}px wide` : '');
+
   // ---- multi-select: move several notes to the trash at once, then Undo ----
   const bulk = await browser.newPage();
   await bulk.goto(`chrome-extension://${id}/app.html#/notes`);

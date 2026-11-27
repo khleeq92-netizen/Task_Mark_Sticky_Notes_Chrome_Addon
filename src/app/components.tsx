@@ -1,12 +1,12 @@
 import {
-  ArrowLeft, Bell, Bold, Check, Copy, Download, FileText, Folder as FolderIcon, Globe, Heading1, Heading2, Italic, LayoutTemplate, Link2, List, ListChecks,
+  ArrowLeft, Bell, Bold, Check, Copy, Download, FileText, Folder as FolderIcon, Globe, Heading1, Heading2, ImagePlus, Image as ImageIcon, Italic, LayoutTemplate, Link2, List, ListChecks,
   ListOrdered, Maximize2, Minimize2, MoreHorizontal, Pin, Plus, Printer, RemoveFormatting, Repeat, Star, Trash2, Underline, X,
 } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { friendlyDate, friendlyTime, timeAgo } from '../core/dates';
 import { exportNote, printNote } from '../core/exporters';
 import { hostOf, normalizeUrl, noteTitle, scopeLabel } from '../core/notes';
-import { bindEditor, editorText, FONT_SIZES, runCommand, type RichCommand } from '../core/richtext';
+import { bindEditor, editorText, FONT_SIZES, pickImages, runCommand, type RichCommand } from '../core/richtext';
 import { sanitizeHtml } from '../core/sanitize';
 import { displayStatus, PRIORITY_LABEL, RECURRENCE_LABEL, REMINDER_OPTIONS, STATUS_LABEL, subtaskProgress } from '../core/tasks';
 import { FONTS, newTemplate, NOTE_HEX, PRIORITIES, RECURRENCES, uid, type FontKey, type Note, type NoteScope, type Task, type TaskStatus } from '../core/types';
@@ -49,10 +49,14 @@ export function RichEditor({ html, onChange, placeholder = 'Start writing…', f
       emitted.current = clean;
       latest.current(clean, editorText(el));
     };
-    const unbind = bindEditor(el, () => {
-      clearTimeout(timer.current);
-      timer.current = window.setTimeout(flush, 400);
-    });
+    const unbind = bindEditor(
+      el,
+      () => {
+        clearTimeout(timer.current);
+        timer.current = window.setTimeout(flush, 400);
+      },
+      (message) => toast(message),
+    );
     el.addEventListener('blur', flush);
     if (autoFocus) el.focus();
     return () => {
@@ -82,6 +86,9 @@ export function RichEditor({ html, onChange, placeholder = 'Start writing…', f
             {t.icon}
           </button>
         ))}
+        <button type="button" className="icon-btn" title="Insert image (or paste a screenshot)" aria-label="Insert image" onMouseDown={(e) => e.preventDefault()} onClick={() => ref.current && pickImages(ref.current, (m) => toast(m))}>
+          <ImagePlus size={16} />
+        </button>
         <select aria-label="Font" value="" onChange={(e) => e.target.value && run('font', e.target.value)}>
           <option value="">Font</option>
           {(Object.keys(FONTS) as FontKey[]).map((k) => <option key={k} value={k}>{FONTS[k].label}</option>)}
@@ -97,6 +104,8 @@ export function RichEditor({ html, onChange, placeholder = 'Start writing…', f
 }
 
 // ---- notes -----------------------------------------------------------------------
+
+const imageCount = (html: string) => (html.match(/<img\b/gi) ?? []).length;
 
 export function NoteCard({ note, active, onOpen, selected }: { note: Note; active?: boolean; onOpen: () => void; /** set in select mode */ selected?: boolean }) {
   const now = useNow();
@@ -114,6 +123,7 @@ export function NoteCard({ note, active, onOpen, selected }: { note: Note; activ
         <span>{timeAgo(note.updatedAt, now)}</span>
         {folder && <span><FolderIcon size={11} /> {folder.name}</span>}
         {note.scope !== 'none' && <span><Globe size={11} /> {scopeLabel(note)}</span>}
+        {imageCount(note.html) > 0 && <span title="Images"><ImageIcon size={11} /> {imageCount(note.html)}</span>}
         {note.favorite && <Star size={11} aria-label="Favorite" />}
       </span>
     </button>

@@ -30,6 +30,8 @@ function walk(node: Node, listDepth = 0): string {
       return '\n---\n';
     case 'A':
       return `[${inner()}](${el.getAttribute('href') ?? ''})`;
+    case 'IMG':
+      return `\n![${el.getAttribute('alt') ?? 'Image'}](${el.getAttribute('src') ?? ''})\n`;
     case 'BLOCKQUOTE':
       return `\n> ${inner().trim().replace(/\n/g, '\n> ')}\n\n`;
     case 'UL':

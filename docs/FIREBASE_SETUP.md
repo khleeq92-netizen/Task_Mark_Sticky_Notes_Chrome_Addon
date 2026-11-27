@@ -125,7 +125,7 @@ No composite indexes are needed.
 - Offline edits are kept locally and sent when the connection returns.
 - First sign-in on a device that already has data **merges** that data into the account; nothing is removed.
 - **Conflicts:** when one note is edited on two devices before they sync, the newest edit wins and the other version is saved as "*title* (conflict copy)". For tasks, folders, templates and settings the newest edit wins.
-- A single note larger than about 300,000 characters is kept on the device only (Firestore's document size limit); Settings shows a warning if that happens.
+- A single note larger than about 1 MB (for example one holding many pasted screenshots) is kept on the device only (Firestore's document size limit); the editor and Settings show a warning if that happens. Pasted images are scaled to at most 1600 px and stored as WebP, typically 100–300 KB each.
 - **Sign out** forgets the session only. Local data stays.
 
 ## First-run checklist

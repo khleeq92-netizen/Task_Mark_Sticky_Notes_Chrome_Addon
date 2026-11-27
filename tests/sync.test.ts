@@ -196,7 +196,16 @@ describe('Firebase requests', () => {
     }) as any;
     const remote = new FirestoreRemote('proj', 'uid-9', async () => 'TOKEN', fetchStub);
     const record = newNote({ id: 'note-1', title: 'Hi' });
-    expect(await remote.push([record, newNote({ id: 'huge', html: 'x'.repeat(400_000) })])).toEqual(['huge']);
+    // The limit is Firestore's 1 MiB in real bytes: a note with ~900 KB of pasted images still syncs,
+    // while 1.1 MB, or 400k three-byte characters (1.2 MB), stays on the device.
+    expect(
+      await remote.push([
+        record,
+        newNote({ id: 'images', html: `<img src="data:image/webp;base64,${'A'.repeat(900_000)}">` }),
+        newNote({ id: 'huge', html: 'x'.repeat(1_100_000) }),
+        newNote({ id: 'wide', html: '€'.repeat(400_000) }),
+      ]),
+    ).toEqual(['huge', 'wide']);
 
     expect(requests).toHaveLength(1);
     expect(requests[0].url).toBe('https://firestore.googleapis.com/v1/projects/proj/databases/(default)/documents:commit');
