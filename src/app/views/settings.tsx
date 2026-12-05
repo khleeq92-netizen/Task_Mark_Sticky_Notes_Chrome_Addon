@@ -1,5 +1,6 @@
 import { Cloud, Copy, Download, KeyRound, LogOut, RefreshCw, RotateCcw, Save, Trash2, Upload } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { BREAK_LENGTHS, FOCUS_LENGTHS } from '../../core/focus';
 import { ALERT_PREFS, BRIEFING_PREFS, DEFAULT_ALERT_PREFS, DEFAULT_BRIEFING, type AlertPrefs, type BriefingPrefs } from '../../core/alerts';
 import { buildBackup, deleteSnapshot, parseBackup, readSnapshot, restoreBackup, type SnapshotMeta } from '../../core/backup';
 import { timeAgo } from '../../core/dates';
@@ -98,6 +99,17 @@ export function SettingsView({ section }: { section: string }) {
           <select aria-label="Default reminder" value={settings.defaultReminder == null ? '' : String(settings.defaultReminder)} onChange={(e) => set({ defaultReminder: e.target.value === '' ? null : Number(e.target.value) })}>
             {REMINDER_OPTIONS.map((o) => <option key={String(o.value)} value={o.value == null ? '' : String(o.value)}>{o.label}</option>)}
           </select>
+        </div>
+        <div className="setting">
+          <div><strong>Focus timer</strong><p className="muted small">Start it from any task. Time spent is added to the task.</p></div>
+          <div className="row" style={{ gap: 8 }}>
+            <select aria-label="Focus length" value={settings.focusMinutes} onChange={(e) => set({ focusMinutes: Number(e.target.value) })}>
+              {FOCUS_LENGTHS.map((m) => <option key={m} value={m}>Focus {m} min</option>)}
+            </select>
+            <select aria-label="Break length" value={settings.breakMinutes} onChange={(e) => set({ breakMinutes: Number(e.target.value) })}>
+              {BREAK_LENGTHS.map((m) => <option key={m} value={m}>Break {m} min</option>)}
+            </select>
+          </div>
         </div>
         <div className="setting">
           <div><strong>Week starts on</strong></div>

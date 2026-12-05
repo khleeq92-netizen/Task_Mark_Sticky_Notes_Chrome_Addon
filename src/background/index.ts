@@ -1,8 +1,9 @@
 import { ALERT_PREFS, ALERT_WINDOW, ALERTS, BRIEFING_ID, BRIEFING_PREFS, BRIEFING_SHOWN, briefingPlan, briefingTasks, DEFAULT_ALERT_PREFS, DEFAULT_BRIEFING, mergeAlerts, SNOOZES, TEST_ALERT_ID, type AlertItem, type AlertPrefs, type BriefingPrefs } from '../core/alerts';
 import { autoBackupDue } from '../core/backup';
 import { today } from '../core/dates';
+import { FOCUS, FOCUS_DONE, FOCUS_ID, focusCredit, type FocusDone, type FocusState } from '../core/focus';
 import { friendlyDate, friendlyTime } from '../core/dates';
-import { getLocal, loadAll, putRaw, rebuildStickyIndex, save, setLocal } from '../core/db';
+import { getLocal, getRecords, loadAll, putRaw, rebuildStickyIndex, save, setLocal } from '../core/db';
 import { hostOf, normalizeUrl, textToHtml } from '../core/notes';
 import { loadSettings } from '../core/settings';
 import { reminderAt } from '../core/tasks';
@@ -33,6 +34,7 @@ export function startBackground() {
     await rebuildStickyIndex();
     await checkReminders();
     await checkBriefing();
+    await resumeFocus();
   }
 
   /** Sends due reminders (and finished snoozes) and sets one alarm for the next upcoming one. */
@@ -93,6 +95,67 @@ export function startBackground() {
     if (prefs.popup) await openAlertWindow();
     if (prefs.sound) await p.sound.play();
     for (const task of tasks) await notify(task);
+  }
+
+  // ---- focus timer ----
+
+  async function creditTime(taskId: string, ms: number) {
+    if (ms < 1000) return;
+    const [task] = (await getRecords([taskId])) as Task[];
+    if (task?.type === 'task') await save({ ...task, timeSpent: (task.timeSpent ?? 0) + ms });
+  }
+
+  async function updateBadge() {
+    const state = await getLocal<FocusState | null>(FOCUS, null);
+    if (!state) return p.badge.set('');
+    const left = Math.max(0, Math.ceil((state.endsAt - Date.now()) / 60000));
+    await p.badge.set(`${left}m`, state.mode === 'focus' ? '#d6336c' : '#0f8a65');
+  }
+
+  async function startFocus(taskId: string, mode: 'focus' | 'break') {
+    await stopFocus(); // one session at a time; credits any running one
+    const settings = await loadSettings();
+    const minutes = mode === 'focus' ? settings.focusMinutes : settings.breakMinutes;
+    const now = Date.now();
+    const state: FocusState = { taskId, mode, startedAt: now, endsAt: now + minutes * 60000 };
+    await setLocal(FOCUS, state);
+    await p.alarms.set('focus-end', { when: state.endsAt });
+    await p.alarms.set('focus-tick', { periodInMinutes: 1 });
+    await updateBadge();
+  }
+
+  async function stopFocus() {
+    const state = await getLocal<FocusState | null>(FOCUS, null);
+    await p.alarms.clear('focus-end');
+    await p.alarms.clear('focus-tick');
+    await setLocal(FOCUS, null);
+    await p.badge.set('');
+    if (state) await creditTime(state.taskId, focusCredit(state));
+  }
+
+  /** A session reached its end: credit it and ask what's next. */
+  async function finishFocus() {
+    const state = await getLocal<FocusState | null>(FOCUS, null);
+    if (!state) return;
+    if (state.endsAt > Date.now() + 2000) return void p.alarms.set('focus-end', { when: state.endsAt }); // early alarm
+    await stopFocus();
+    const done: FocusDone = { taskId: state.taskId, mode: state.mode, minutes: Math.round((state.endsAt - state.startedAt) / 60000) };
+    await setLocal(FOCUS_DONE, done);
+    const prefs = { ...DEFAULT_ALERT_PREFS, ...(await getLocal<Partial<AlertPrefs>>(ALERT_PREFS, {})) };
+    await setLocal(ALERTS, mergeAlerts(await getLocal<AlertItem[]>(ALERTS, []), [{ taskId: FOCUS_ID, at: Date.now() }]));
+    if (prefs.popup) await openAlertWindow();
+    if (prefs.sound) await p.sound.play();
+    await p.notifications.show('focus', state.mode === 'focus' ? 'Focus session done' : 'Break over', state.mode === 'focus' ? `${done.minutes} minutes of focus. Time for a break?` : 'Ready for the next focus session?');
+  }
+
+  /** After a browser restart: finish an expired session, or keep counting down. */
+  async function resumeFocus() {
+    const state = await getLocal<FocusState | null>(FOCUS, null);
+    if (!state) return p.badge.set('');
+    if (state.endsAt <= Date.now()) return finishFocus();
+    await p.alarms.set('focus-end', { when: state.endsAt });
+    await p.alarms.set('focus-tick', { periodInMinutes: 1 });
+    await updateBadge();
   }
 
   // ---- morning briefing ----
@@ -189,6 +252,8 @@ export function startBackground() {
     else if (name === 'reminder') void checkReminders();
     else if (name === 'maintenance') void maintenance().then(checkBriefing);
     else if (name === 'briefing') void checkBriefing();
+    else if (name === 'focus-end') void finishFocus();
+    else if (name === 'focus-tick') void updateBadge();
   });
 
   p.windows.onRemoved((id) => {
@@ -238,6 +303,10 @@ export function startBackground() {
         return checkReminders().then(() => true);
       case 'snooze':
         return snooze(String(message.taskId), Number(message.minutes) || 5, Number(message.until) || undefined).then(() => true);
+      case 'focus-start':
+        return startFocus(String(message.taskId), message.mode === 'break' ? 'break' : 'focus').then(() => true);
+      case 'focus-stop':
+        return stopFocus().then(() => true);
       case 'briefing-now': {
         // "Preview" from Settings: show it even when nothing is due.
         return loadAll().then(async (records) => {

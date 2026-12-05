@@ -123,6 +123,7 @@ export function createWebPlatform(persist = typeof localStorage !== 'undefined')
       raise: async () => false,
       onRemoved: () => {},
     },
+    badge: { set: async () => {} },
     sound: { play: async () => false, stop: async () => {} },
     sidePanel: { supported: false, prepare() {}, async open() {}, toggleIn: async () => 'opened' as const, watch() {}, listenForClose() {} },
     alarms: {

@@ -1,16 +1,18 @@
 import {
   ArrowLeft, Bell, Bold, Check, Copy, Download, FileText, Folder as FolderIcon, Globe, Heading1, Heading2, ImagePlus, Image as ImageIcon, Italic, LayoutTemplate, Link2, List, ListChecks,
-  ListOrdered, Maximize2, Minimize2, MoreHorizontal, Pin, Plus, Printer, RemoveFormatting, Repeat, Star, Trash2, Underline, X,
+  ListOrdered, Maximize2, Minimize2, MoreHorizontal, Pin, Play, Plus, Printer, RemoveFormatting, Repeat, Square, Star, Timer, Trash2, Underline, X,
 } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { friendlyDate, friendlyTime, timeAgo } from '../core/dates';
 import { exportNote, printNote } from '../core/exporters';
+import { countdown, FOCUS, formatDuration, type FocusState } from '../core/focus';
+import { platform } from '../platform';
 import { hostOf, normalizeUrl, noteTitle, scopeLabel } from '../core/notes';
 import { bindEditor, editorText, FONT_SIZES, pickImages, runCommand, type RichCommand } from '../core/richtext';
 import { sanitizeHtml } from '../core/sanitize';
 import { displayStatus, PRIORITY_LABEL, RECURRENCE_LABEL, REMINDER_OPTIONS, STATUS_LABEL, subtaskProgress } from '../core/tasks';
 import { FONTS, newTemplate, NOTE_HEX, PRIORITIES, RECURRENCES, uid, type FontKey, type Note, type NoteScope, type Task, type TaskStatus } from '../core/types';
-import { moveToTrash, patch, restoreFromTrash, saveRecord, toggleTask, useData, useNow } from './store';
+import { moveToTrash, patch, restoreFromTrash, saveRecord, toggleTask, useData, useLocal, useNow } from './store';
 import { ColorDots, Field, go, IconButton, Menu, Modal, SelectMark, toast } from './ui';
 
 // ---- rich text editor --------------------------------------------------------
@@ -274,6 +276,7 @@ export function TaskRow({ task, onOpen, showDate = true, selected, onSelect }: {
           {task.recurrence !== 'none' && <span title={RECURRENCE_LABEL[task.recurrence]}><Repeat size={12} /></span>}
           {task.reminder != null && task.due && !done && <span title="Reminder set"><Bell size={12} /></span>}
           {task.subtasks.length > 0 && <span><ListChecks size={12} /> {subtaskProgress(task)}</span>}
+          {(task.timeSpent ?? 0) > 0 && <span title="Focus time"><Timer size={12} /> {formatDuration(task.timeSpent)}</span>}
           {task.noteIds.length > 0 && <span><FileText size={12} /> {task.noteIds.length}</span>}
           {task.category && <span className="badge">{task.category}</span>}
           {task.tags.map((t) => <span key={t} className="tag">#{t}</span>)}
@@ -320,6 +323,8 @@ export function TaskEditor({ id, onClose }: { id: string; onClose: () => void })
           <span className={`badge ${status === 'overdue' ? 'bad' : status === 'completed' ? 'ok' : status === 'in_progress' ? 'info' : ''}`}>{STATUS_LABEL[status]}</span>
           {task.sourceUrl && <a className="muted small" href={task.sourceUrl} target="_blank" rel="noopener noreferrer">From {hostOf(task.sourceUrl) || 'a web page'}</a>}
         </div>
+        {platform.name === 'chrome' && task.status !== 'completed' && <FocusControl task={task} />}
+        {task.status === 'completed' && (task.timeSpent ?? 0) > 0 && <p className="muted small"><Timer size={12} /> Focus time: {formatDuration(task.timeSpent)}</p>}
         <Field label="Description">
           <textarea rows={3} value={task.description} placeholder="Details, links, context…" onChange={(e) => set({ description: e.target.value })} />
         </Field>
@@ -415,5 +420,64 @@ export function TaskEditor({ id, onClose }: { id: string; onClose: () => void })
         </div>
       </div>
     </Modal>
+  );
+}
+
+// ---- focus timer -------------------------------------------------------------------
+
+export const useFocus = () => useLocal<FocusState | null>(FOCUS, null);
+
+/** Re-renders every second while `active`. */
+function useTick(active: boolean): number {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    if (!active) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [active]);
+  return now;
+}
+
+const stopFocus = () => void platform.runtime.send({ type: 'focus-stop' }).catch(() => toast('Could not stop the timer.'));
+
+/** Start/stop the focus timer for one task, and its total focus time. */
+function FocusControl({ task }: { task: Task }) {
+  const focus = useFocus();
+  const { settings } = useData();
+  const running = focus?.taskId === task.id ? focus : null;
+  const now = useTick(!!running);
+  return (
+    <div className={`focus-row ${running ? `running ${running.mode}` : ''}`}>
+      {running ? (
+        <>
+          <span className="focus-time"><Timer size={15} /> {running.mode === 'focus' ? 'Focusing' : 'Break'} · {countdown(running.endsAt - now)} left</span>
+          <button type="button" className="btn small" onClick={stopFocus}><Square size={13} /> Stop</button>
+        </>
+      ) : (
+        <button type="button" className="btn small" onClick={() => void platform.runtime.send({ type: 'focus-start', taskId: task.id, mode: 'focus' }).then(() => toast(`Focus timer started: ${settings.focusMinutes} minutes`))}>
+          <Play size={13} /> Focus {settings.focusMinutes} min
+        </button>
+      )}
+      <span className="muted small">{(task.timeSpent ?? 0) > 0 ? `Time spent: ${formatDuration(task.timeSpent)}` : 'No focus time yet'}</span>
+    </div>
+  );
+}
+
+/** The running timer, shown in the top bar wherever you are in the app. */
+export function FocusChip() {
+  const focus = useFocus();
+  const data = useData();
+  const now = useTick(!!focus);
+  if (!focus) return null;
+  const task = data.byId.get(focus.taskId);
+  const title = task?.type === 'task' ? task.title || 'Untitled task' : 'Task';
+  return (
+    <div className={`focus-chip ${focus.mode}`} role="timer" aria-label={`${focus.mode === 'focus' ? 'Focus' : 'Break'}: ${countdown(focus.endsAt - now)} left`}>
+      <button type="button" className="focus-chip-main" title={focus.mode === 'focus' ? `Focusing on: ${title}` : 'On a break'} onClick={() => go('tasks', focus.taskId)}>
+        <Timer size={14} /> <b>{countdown(focus.endsAt - now)}</b> <span className="focus-chip-title">{focus.mode === 'focus' ? title : 'Break'}</span>
+      </button>
+      <button type="button" className="focus-chip-stop" title="Stop the timer" aria-label="Stop the timer" onClick={stopFocus}><Square size={12} /></button>
+    </div>
   );
 }

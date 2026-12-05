@@ -1,5 +1,6 @@
 import { ALERTS, BRIEFING_ID, BRIEFING_PREFS, briefingTasks, DEFAULT_BRIEFING, describeDue, SNOOZE_LATER, SNOOZE_OPTIONS, snoozeUntil, TEST_ALERT_ID, type AlertItem, type BriefingPrefs } from '../core/alerts';
 import { friendlyDate, friendlyTime, longDate } from '../core/dates';
+import { FOCUS_DONE, FOCUS_ID, formatDuration, type FocusDone } from '../core/focus';
 import { getLocal, getRecords, loadAll, save, setLocal, watchLocal, watchRecords } from '../core/db';
 import { loadSettings } from '../core/settings';
 import { completeTask, PRIORITY_LABEL } from '../core/tasks';
@@ -144,15 +145,52 @@ function briefingCard(all: Task[]) {
   );
 }
 
+/** "Focus session done" / "Break over", with what to do next. */
+async function focusCard(): Promise<HTMLElement | null> {
+  const done = await getLocal<FocusDone | null>(FOCUS_DONE, null);
+  if (!done) return null;
+  const [task] = (await getRecords([done.taskId])) as Task[];
+  const settings = await loadSettings();
+  const title = task?.title || 'Untitled task';
+  const start = (mode: 'focus' | 'break') => async () => {
+    await platform.runtime.send({ type: 'focus-start', taskId: done.taskId, mode });
+    await remove(FOCUS_ID);
+  };
+  const actions =
+    done.mode === 'focus'
+      ? [
+          button(`Take a ${settings.breakMinutes}-min break`, 'btn primary', start('break')),
+          button(`Another ${settings.focusMinutes} min`, 'btn', start('focus')),
+          task && task.status !== 'completed'
+            ? button('✓ Mark task done', 'btn', async () => {
+                await completeOne(task);
+                await remove(FOCUS_ID);
+              })
+            : '',
+          button('Close', 'btn ghost', () => remove(FOCUS_ID)),
+        ]
+      : [button(`Focus ${settings.focusMinutes} min on this task`, 'btn primary', start('focus')), button('Close', 'btn ghost', () => remove(FOCUS_ID))];
+  return el(
+    'article',
+    { className: 'card focus-card' },
+    el('h2', { textContent: done.mode === 'focus' ? `🎯 ${done.minutes} minutes of focus — well done!` : '☕ Break over' }),
+    el('p', { className: 'when', textContent: title }),
+    task?.timeSpent ? el('p', { className: 'desc', textContent: `Total time on this task: ${formatDuration(task.timeSpent)}` }) : '',
+    el('div', { className: 'actions' }, ...actions),
+  );
+}
+
 async function render() {
   const alerts = await getLocal<AlertItem[]>(ALERTS, []);
-  const special = new Set([TEST_ALERT_ID, BRIEFING_ID]);
+  const special = new Set([TEST_ALERT_ID, BRIEFING_ID, FOCUS_ID]);
+  const focus = alerts.some((a) => a.taskId === FOCUS_ID) ? await focusCard() : null;
   const tasks = new Map(((await getRecords(alerts.map((a) => a.taskId).filter((id) => !special.has(id)))) as Task[]).map((t) => [t.id, t]));
   const allTasks = alerts.some((a) => a.taskId === BRIEFING_ID) ? ((await loadAll()).filter((r) => r.type === 'task' && !r.purged) as Task[]) : [];
   const cards = alerts
     .map((a) => {
       if (a.taskId === TEST_ALERT_ID) return testCard();
       if (a.taskId === BRIEFING_ID) return briefingCard(allTasks);
+      if (a.taskId === FOCUS_ID) return focus;
       const task = tasks.get(a.taskId);
       return task && !task.deletedAt && task.status !== 'completed' ? taskCard(task) : null;
     })
@@ -164,12 +202,14 @@ async function render() {
     return;
   }
   const hasBriefing = cards.some((c) => c.classList.contains('briefing'));
-  const count = cards.length - (hasBriefing ? 1 : 0);
-  const onlyBriefing = hasBriefing && count === 0;
+  const hasFocus = cards.some((c) => c.classList.contains('focus-card'));
+  const count = cards.length - (hasBriefing ? 1 : 0) - (hasFocus ? 1 : 0);
+  const onlyBriefing = hasBriefing && count === 0 && !hasFocus;
+  const onlyFocus = hasFocus && count === 0 && !hasBriefing;
   const bell = document.querySelector('.bell');
-  if (bell) bell.textContent = onlyBriefing ? '☀️' : '⏰';
-  heading.textContent = onlyBriefing ? 'Your day' : count === 1 ? 'Task reminder' : `${count} task reminders`;
-  document.title = `${onlyBriefing ? '☀️ Your day' : `⏰ ${count === 1 ? 'Task reminder' : `${count} reminders`}`} — Task-Mark-stickynote`;
+  if (bell) bell.textContent = onlyBriefing ? '☀️' : onlyFocus ? '🎯' : '⏰';
+  heading.textContent = onlyFocus ? 'Focus timer' : onlyBriefing ? 'Your day' : count === 1 ? 'Task reminder' : `${count} task reminders`;
+  document.title = `${onlyFocus ? '🎯 Focus timer' : onlyBriefing ? '☀️ Your day' : `⏰ ${count === 1 ? 'Task reminder' : `${count} reminders`}`} — Task-Mark-stickynote`;
   list.replaceChildren(...cards);
 }
 

@@ -60,6 +60,10 @@ export interface Platform {
     raise(id: number): Promise<boolean>;
     onRemoved(cb: (id: number) => void): void;
   };
+  badge: {
+    /** Text on the toolbar icon ('' clears it). */
+    set(text: string, color?: string): Promise<void>;
+  };
   sound: {
     /** Plays the reminder chime, repeating until stop() or about 30 seconds. */
     play(): Promise<boolean>;

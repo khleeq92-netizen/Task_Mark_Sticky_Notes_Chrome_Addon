@@ -2,6 +2,7 @@ import { ArrowDown, ArrowUp, CalendarDays, Check, CheckSquare, ChevronLeft, Chev
 import { useMemo, useState } from 'react';
 import { addDays, addMonths, dateStr, friendlyDate, friendlyTime, longDate, parseDate, startOfMonth, startOfWeek, timeAgo, today } from '../../core/dates';
 import { parseQuickAdd, quickAddFound, type QuickAdd } from '../../core/quickadd';
+import { formatDuration } from '../../core/focus';
 import { compareTasks, displayStatus, isOpen, PRIORITY_LABEL, RECURRENCE_LABEL } from '../../core/tasks';
 import { PRIORITIES, WIDGETS, type Task, type Widget } from '../../core/types';
 import type { SyncStatus } from '../../sync/engine';
@@ -596,6 +597,7 @@ function TaskBoard({ tasks, now }: { tasks: Task[]; now: number }) {
                     {x.priority !== 'medium' && <span className={`badge prio-${x.priority}`}>{PRIORITY_LABEL[x.priority]}</span>}
                     {x.category && <span className="badge">{x.category}</span>}
                     {x.subtasks.length > 0 && <span>{x.subtasks.filter((s) => s.done).length}/{x.subtasks.length}</span>}
+                    {(x.timeSpent ?? 0) > 0 && <span title="Focus time">⏱ {formatDuration(x.timeSpent)}</span>}
                   </div>
                   <div className="board-move">
                     {ci > 0 && <button type="button" className="icon-btn" title={`Move to ${COLUMNS[ci - 1].label}`} aria-label={`Move to ${COLUMNS[ci - 1].label}`} onClick={() => move(x.id, COLUMNS[ci - 1].status)}><ChevronLeft size={15} /></button>}

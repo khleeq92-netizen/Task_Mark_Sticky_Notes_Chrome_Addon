@@ -157,6 +157,16 @@ export function createChromePlatform(): Platform {
       },
       onRemoved: (cb) => api.windows.onRemoved.addListener((id) => cb(id)),
     },
+    badge: {
+      async set(text, color) {
+        try {
+          await api.action.setBadgeText({ text });
+          if (color) await api.action.setBadgeBackgroundColor({ color });
+        } catch {
+          // no toolbar button (e.g. tests)
+        }
+      },
+    },
     sound: {
       async play() {
         const off = (api as any).offscreen;

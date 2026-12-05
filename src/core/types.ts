@@ -117,6 +117,8 @@ export interface Task extends BaseRecord {
   reminder: number | null;
   favorite: boolean;
   sourceUrl: string;
+  /** Total focus-timer time on this task, in milliseconds. */
+  timeSpent: number;
 }
 
 export interface Template extends BaseRecord {
@@ -140,6 +142,9 @@ export interface Settings extends BaseRecord {
   /** Show the colour bar when text is selected on a web page. */
   highlighter: boolean;
   defaultReminder: number | null;
+  /** Focus timer: session and break length in minutes. */
+  focusMinutes: number;
+  breakMinutes: number;
   weekStart: 0 | 1;
   autoBackup: 'off' | 'daily' | 'weekly' | 'monthly';
   dashboard: { order: Widget[]; hidden: Widget[] };
@@ -197,6 +202,7 @@ export function newTask(patch: Partial<Task> = {}, now = Date.now()): Task {
     reminder: null,
     favorite: false,
     sourceUrl: '',
+    timeSpent: 0,
     ...patch,
   };
 }
@@ -220,6 +226,8 @@ export function defaultSettings(): Settings {
     notifications: true,
     highlighter: true,
     defaultReminder: 15,
+    focusMinutes: 25,
+    breakMinutes: 5,
     weekStart: 1,
     autoBackup: 'weekly',
     dashboard: { order: [...WIDGETS], hidden: [] },
@@ -322,6 +330,7 @@ export function validateRecord(raw: unknown): AnyRecord | null {
         reminder: typeof r.reminder === 'number' ? r.reminder : null,
         favorite: bool(r.favorite),
         sourceUrl: str(r.sourceUrl),
+        timeSpent: Math.max(0, num(r.timeSpent)),
       };
     case 'template':
       return {
@@ -349,6 +358,8 @@ export function validateRecord(raw: unknown): AnyRecord | null {
         notifications: r.notifications !== false,
         highlighter: r.highlighter !== false,
         defaultReminder: typeof r.defaultReminder === 'number' ? r.defaultReminder : r.defaultReminder === null ? null : d.defaultReminder,
+        focusMinutes: Math.min(180, Math.max(5, Math.round(num(r.focusMinutes, d.focusMinutes)))),
+        breakMinutes: Math.min(60, Math.max(1, Math.round(num(r.breakMinutes, d.breakMinutes)))),
         weekStart: r.weekStart === 0 ? 0 : 1,
         autoBackup: oneOf(r.autoBackup, ['off', 'daily', 'weekly', 'monthly'] as const, d.autoBackup),
         dashboard: {

@@ -8,6 +8,7 @@ import { BUILTIN_TEMPLATES } from '../core/templates';
 import { ACCENTS } from '../core/types';
 import { platform } from '../platform';
 import { applyTemplate, createNote, createTask, stickyOnPage } from './actions';
+import { FocusChip } from './components';
 import { useData, useNow } from './store';
 import { ConfirmHost, go, IconButton, Toasts, toast, useRoute, type ViewName } from './ui';
 import { FavoritesView, FoldersView, NotesView, TemplatesView, TrashView } from './views/library';
@@ -181,6 +182,7 @@ export function App() {
               </div>
             )}
           </div>
+          <FocusChip />
           <div className="quick-bar" role="toolbar" aria-label="Quick actions">
             <button className="btn primary compact" title="New note (Alt+N)" onClick={() => createNote()}><FilePlus2 size={16} /><span>Note</span></button>
             <button className="btn compact" title="New task (Alt+T)" onClick={() => createTask()}><ListPlus size={16} /><span>Task</span></button>
