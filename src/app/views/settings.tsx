@@ -80,6 +80,10 @@ export function SettingsView({ section }: { section: string }) {
             ))}
           </div>
         </div>
+        <div className="setting">
+          <div><strong>Highlight bar on web pages</strong><p className="muted small">When you select text on a page, show colours to highlight it. Highlights are saved in a “Highlights” note for that page. You can always use right-click → Highlight selection.</p></div>
+          <label className="switch"><input type="checkbox" checked={settings.highlighter !== false} onChange={(e) => set({ highlighter: e.target.checked })} /><span aria-hidden="true" /><span className="sr-only">Highlight bar on web pages</span></label>
+        </div>
       </section>
 
       <section className="panel" id="settings-tasks">

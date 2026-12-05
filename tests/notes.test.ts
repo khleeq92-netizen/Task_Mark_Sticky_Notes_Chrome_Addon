@@ -133,3 +133,28 @@ describe('images in notes', () => {
     expect(htmlToMarkdown(`<p>Before</p><img src="${tiny}" alt="Chart">`)).toContain(`![Chart](${tiny})`);
   });
 });
+
+describe('page highlights', () => {
+  it('keeps valid highlights through validation and drops junk', () => {
+    const r = validateRecord({
+      ...newNote({ url: 'https://example.com/a' }),
+      highlights: [
+        { id: 'h1', text: 'kept text', prefix: 'before ', suffix: ' after', color: 'green', createdAt: 5 },
+        { id: 'bad id!', text: 'x', color: 'yellow' },
+        { id: 'h2', text: '   ', color: 'yellow' },
+        { id: 'h3', text: 'odd colour', color: 'purple' },
+        'junk',
+      ],
+    });
+    expect(r && r.type === 'note' && r.highlights).toEqual([
+      { id: 'h1', text: 'kept text', prefix: 'before ', suffix: ' after', color: 'green', createdAt: 5 },
+      { id: 'h3', text: 'odd colour', prefix: '', suffix: '', color: 'yellow', createdAt: 0 },
+    ]);
+  });
+
+  it('lists notes with highlights for the page script even when they do not float', async () => {
+    await freshDevice();
+    const [note] = await save(newNote({ scope: 'none', url: 'https://example.com/a', highlights: [{ id: 'h1', text: 't', prefix: '', suffix: '', color: 'yellow', createdAt: 1 }] }));
+    expect(await getStickyIds()).toContain(note.id);
+  });
+});

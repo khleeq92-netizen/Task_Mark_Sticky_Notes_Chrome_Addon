@@ -5,8 +5,9 @@ import { escapeHtml, hostOf, normalizeUrl, noteMatchesUrl, noteTitle } from '../
 import { bindEditor, CONTENT_CSS, editorText, pickImages, runCommand, type RichCommand } from '../core/richtext';
 import { sanitizeHtml } from '../core/sanitize';
 import { loadSettings } from '../core/settings';
-import { FONTS, newNote, newTask, NOTE_COLORS, NOTE_HEX, PRIORITIES, type Note, type NoteScope, type Priority } from '../core/types';
+import { FONTS, newNote, newTask, NOTE_COLORS, NOTE_HEX, PRIORITIES, uid, type Highlight, type HighlightColor, type Note, type NoteScope, type Priority } from '../core/types';
 import { platform } from '../platform';
+import { applyHighlights, captureAnchor, HIGHLIGHT_COLORS, HIGHLIGHT_HEX, highlightAt, recolor, unwrap, wrapRange } from './highlights';
 
 // Floating sticky notes on web pages. Plain DOM inside a shadow root: no
 // framework is injected into pages, and a page with no notes costs one small
@@ -28,6 +29,12 @@ const CSS = `
 .title:focus { background: rgba(255,255,255,.55); }
 .title::placeholder { color: rgba(35,33,28,.5); font-weight: 500; }
 button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; border-radius: 5px; padding: 0; }
+.hl-bar, .hl-menu { position: fixed; pointer-events: auto; display: flex; align-items: center; gap: 4px; padding: 5px 6px; border-radius: 999px; background: #1f1d2b; color: #fff;
+  box-shadow: 0 6px 20px rgba(0,0,0,.3); font: 12px/1 ${FONTS.sans.css}; animation: pop .12s ease-out; z-index: 2147483647; }
+.hl-dot { width: 18px; height: 18px; border-radius: 50%; border: 2px solid rgba(255,255,255,.85); }
+.hl-dot:hover, .hl-dot:focus-visible { transform: scale(1.15); outline: none; }
+.hl-text { padding: 3px 8px; border-radius: 999px; color: #fff; }
+.hl-text:hover, .hl-text:focus-visible { background: rgba(255,255,255,.16); outline: none; }
 .ib { width: 24px; height: 24px; display: grid; place-items: center; font-size: 14px; line-height: 1; opacity: .7; }
 .ib:hover, .ib:focus-visible { background: rgba(0,0,0,.12); opacity: 1; outline: none; }
 .tools { display: flex; gap: 1px; padding: 2px 6px; border-bottom: 1px solid rgba(0,0,0,.08); }
@@ -322,12 +329,17 @@ function createView(initial: Note, index: number): View {
 
 async function refresh() {
   let notes: Note[] = [];
+  let withHighlights: Note[] = [];
   try {
     const ids = await getStickyIds();
-    if (ids.length) notes = (await getRecords(ids)).filter((r): r is Note => r.type === 'note' && noteMatchesUrl(r, location.href));
+    const records = ids.length ? (await getRecords(ids)).filter((r): r is Note => r.type === 'note' && !r.deletedAt && !r.purged) : [];
+    notes = records.filter((r) => noteMatchesUrl(r, location.href));
+    const here = normalizeUrl(location.href);
+    withHighlights = records.filter((r) => r.highlights?.length && normalizeUrl(r.url) === here);
   } catch {
     return; // extension reloaded; this page's script is orphaned
   }
+  showHighlights(withHighlights);
   const keep = new Set(notes.map((n) => n.id));
   for (const [id, view] of views) {
     if (!keep.has(id)) {
@@ -444,8 +456,169 @@ function quickTask(text: string) {
 // longer save anything; remove its notes so they are not shown twice.
 for (const stale of document.querySelectorAll('jot-hub-notes')) stale.remove();
 
+// ---- highlights -------------------------------------------------------------------
+
+let highlightNotes: Note[] = [];
+/** Highlights shown on the page but not saved yet, so a refresh does not remove them. */
+const pendingHighlights = new Map<string, Highlight>();
+let highlighterOn = true;
+let retryTimers: ReturnType<typeof setTimeout>[] = [];
+const hostElement = () => document.querySelector('jot-hub-notes');
+
+function showHighlights(list: Note[]) {
+  highlightNotes = list;
+  const all = [...list.flatMap((n) => n.highlights ?? []), ...pendingHighlights.values()];
+  if (!all.length && !document.querySelector('mark[data-jh-hl]')) return;
+  const missing = applyHighlights(all, hostElement());
+  // Pages that build their content after loading: try again a little later.
+  retryTimers.forEach(clearTimeout);
+  retryTimers = missing.length ? [1500, 5000].map((ms) => setTimeout(() => applyHighlights([...highlightNotes.flatMap((n) => n.highlights ?? []), ...pendingHighlights.values()], hostElement()), ms)) : [];
+}
+
+const noteText = (html: string) => {
+  const div = document.createElement('div');
+  div.innerHTML = sanitizeHtml(html);
+  return (div.textContent ?? '').replace(/\s+/g, ' ').trim();
+};
+
+/** Highlights the current selection and saves it in this page's highlights note. */
+async function highlightSelection(color: HighlightColor) {
+  hideHighlightBar();
+  const selection = document.getSelection();
+  if (!selection?.rangeCount || selection.isCollapsed) return;
+  const range = selection.getRangeAt(0);
+  const anchor = captureAnchor(range, hostElement());
+  if (!anchor) return;
+  const highlight: Highlight = { id: uid(), color, createdAt: Date.now(), ...anchor };
+  pendingHighlights.set(highlight.id, highlight);
+  wrapRange(range, highlight, hostElement());
+  selection.removeAllRanges();
+  const here = normalizeUrl(location.href);
+  const existing = highlightNotes.find((n) => normalizeUrl(n.url) === here);
+  const quote = `<blockquote>${escapeHtml(highlight.text)}</blockquote>`;
+  const base: Note =
+    existing ??
+    newNote({
+      title: `Highlights: ${document.title || hostOf(location.href)}`.slice(0, 120),
+      url: here,
+      host: hostOf(location.href),
+      scope: 'none',
+      html: /^https?:/.test(location.href) ? `<p><a href="${escapeHtml(location.href)}">${escapeHtml(document.title || location.href)}</a></p>` : '',
+    });
+  const html = base.html + quote;
+  try {
+    const [saved] = await save({ ...base, highlights: [...(base.highlights ?? []), highlight], html, text: noteText(html) });
+    highlightNotes = [...highlightNotes.filter((n) => n.id !== saved.id), saved];
+    toast(existing ? 'Highlighted' : `Highlighted — saved in the note “${saved.title}”`);
+  } catch {
+    unwrap(highlight.id);
+    toast('Task-Mark-stickynote was updated. Reload this page to highlight.');
+  } finally {
+    pendingHighlights.delete(highlight.id);
+  }
+}
+
+async function changeHighlight(id: string, change: { color?: HighlightColor; remove?: boolean }) {
+  const note = highlightNotes.find((n) => n.highlights?.some((h) => h.id === id));
+  if (!note) return;
+  const target = note.highlights.find((h) => h.id === id)!;
+  let { html } = note;
+  let highlights = note.highlights;
+  if (change.remove) {
+    unwrap(id);
+    highlights = highlights.filter((h) => h.id !== id);
+    html = html.replace(`<blockquote>${escapeHtml(target.text)}</blockquote>`, '');
+  } else if (change.color) {
+    recolor(id, change.color);
+    highlights = highlights.map((h) => (h.id === id ? { ...h, color: change.color! } : h));
+  }
+  try {
+    const [saved] = await save({ ...note, highlights, html, text: noteText(html) });
+    highlightNotes = highlightNotes.map((n) => (n.id === saved.id ? saved : n));
+    if (change.remove) toast('Highlight removed');
+  } catch {
+    toast('Task-Mark-stickynote was updated. Reload this page and try again.');
+  }
+}
+
+let highlightBar: HTMLElement | null = null;
+function hideHighlightBar() {
+  highlightBar?.remove();
+  highlightBar = null;
+}
+
+function placeBar(bar: HTMLElement, x: number, y: number) {
+  bar.style.left = `${clamp(x, 6, window.innerWidth - 200)}px`;
+  bar.style.top = `${clamp(y, 6, window.innerHeight - 44)}px`;
+}
+
+function dots(onPick: (color: HighlightColor) => void) {
+  return HIGHLIGHT_COLORS.map((color) => {
+    const dot = h('button', { class: 'hl-dot', type: 'button', title: `Highlight ${color}`, 'aria-label': `Highlight ${color}`, style: `background:${HIGHLIGHT_HEX[color]}` });
+    dot.addEventListener('mousedown', (e) => e.preventDefault()); // keep the selection
+    dot.addEventListener('click', () => onPick(color));
+    return dot;
+  });
+}
+
+/** The small colour bar under a text selection. */
+function showHighlightBar() {
+  if (highlightBar?.classList.contains('hl-menu')) return; // a highlight's menu was just opened by this click
+  hideHighlightBar();
+  if (!highlighterOn) return;
+  const selection = document.getSelection();
+  if (!selection?.rangeCount || selection.isCollapsed || selection.toString().trim().length < 2) return;
+  const range = selection.getRangeAt(0);
+  const host = hostElement();
+  const anchorNode = selection.anchorNode;
+  if (host && anchorNode && (host === anchorNode || host.contains(anchorNode))) return; // inside our own notes
+  const active = document.activeElement as HTMLElement | null;
+  if (active && (active.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName))) return; // typing somewhere
+  const rect = range.getBoundingClientRect();
+  if (!rect.width && !rect.height) return;
+  const bar = h('div', { class: 'hl-bar', role: 'toolbar', 'aria-label': 'Highlight' }, ...dots((color) => void highlightSelection(color)));
+  placeBar(bar, rect.left + rect.width / 2 - 60, rect.bottom + 8);
+  ensureLayer().append(bar);
+  highlightBar = bar;
+}
+
+/** Menu for an existing highlight: change colour, remove. */
+function showHighlightMenu(id: string, x: number, y: number) {
+  hideHighlightBar();
+  const remove = h('button', { class: 'hl-text', type: 'button', text: 'Remove' });
+  remove.addEventListener('click', () => {
+    hideHighlightBar();
+    void changeHighlight(id, { remove: true });
+  });
+  const menu = h('div', { class: 'hl-menu', role: 'menu', 'aria-label': 'Highlight' }, ...dots((color) => {
+    hideHighlightBar();
+    void changeHighlight(id, { color });
+  }), remove);
+  placeBar(menu, x - 70, y + 14);
+  ensureLayer().append(menu);
+  highlightBar = menu;
+}
+
+document.addEventListener('mouseup', (event) => {
+  if (highlightBar && event.composedPath().includes(highlightBar)) return;
+  setTimeout(showHighlightBar, 10);
+});
+document.addEventListener('mousedown', (event) => {
+  if (highlightBar && !event.composedPath().includes(highlightBar)) hideHighlightBar();
+});
+document.addEventListener('click', (event) => {
+  const id = highlightAt(event.target);
+  if (id && document.getSelection()?.isCollapsed) showHighlightMenu(id, event.clientX, event.clientY);
+});
+document.addEventListener('keydown', (event) => event.key === 'Escape' && hideHighlightBar());
+window.addEventListener('scroll', hideHighlightBar, { passive: true });
+
+void loadSettings().then((settings) => (highlighterOn = settings.highlighter !== false)).catch(() => {});
+
 platform.runtime.onMessage((message) => {
   switch (message?.type) {
+    case 'jh-highlight':
+      return highlightSelection('yellow').then(() => true);
     case 'jh-new-note':
       return createNote(typeof message.text === 'string' ? message.text : '').then(() => true);
     case 'jh-quick-task':
@@ -463,6 +636,8 @@ platform.runtime.onMessage((message) => {
 
 let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 watchRecords((changed) => {
+  const settings = changed.find((r) => r.type === 'settings');
+  if (settings && settings.type === 'settings') highlighterOn = settings.highlighter !== false;
   if (!changed.some((r) => r.type === 'note')) return;
   clearTimeout(refreshTimer);
   refreshTimer = setTimeout(refresh, 120);

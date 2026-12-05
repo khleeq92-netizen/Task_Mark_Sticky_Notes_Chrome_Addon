@@ -21,7 +21,8 @@ export async function getRecords(ids: string[]): Promise<AnyRecord[]> {
   return Object.values(await platform.storage.get(ids.map((id) => REC + id)));
 }
 
-const isSticky = (r: AnyRecord) => r.type === 'note' && !r.purged && !r.deletedAt && r.scope !== 'none';
+// Notes the page script needs: floating ones, and ones holding highlights for a page.
+const isSticky = (r: AnyRecord) => r.type === 'note' && !r.purged && !r.deletedAt && (r.scope !== 'none' || !!r.highlights?.length);
 
 /** Writes records exactly as given (no timestamp changes). */
 export async function putRaw(records: AnyRecord[]): Promise<void> {

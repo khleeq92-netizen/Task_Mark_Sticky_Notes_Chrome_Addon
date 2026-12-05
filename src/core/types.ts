@@ -68,6 +68,22 @@ export interface Note extends BaseRecord {
   pos: { x: number; y: number; w: number; h: number } | null;
   minimized: boolean;
   font: FontKey | '';
+  /** Text highlighted on the page at `url` (see src/content/highlights.ts). */
+  highlights: Highlight[];
+}
+
+export const HIGHLIGHT_COLORS = ['yellow', 'green', 'pink', 'blue'] as const;
+export type HighlightColor = (typeof HIGHLIGHT_COLORS)[number];
+export const HIGHLIGHT_HEX: Record<HighlightColor, string> = { yellow: '#fde047', green: '#86efac', pink: '#f9a8d4', blue: '#93c5fd' };
+
+export interface Highlight {
+  id: string;
+  /** The highlighted text, plus a little text on either side to find it again. */
+  text: string;
+  prefix: string;
+  suffix: string;
+  color: HighlightColor;
+  createdAt: number;
 }
 
 export interface Folder extends BaseRecord {
@@ -121,6 +137,8 @@ export interface Settings extends BaseRecord {
   font: FontKey;
   fontSize: 'sm' | 'md' | 'lg';
   notifications: boolean;
+  /** Show the colour bar when text is selected on a web page. */
+  highlighter: boolean;
   defaultReminder: number | null;
   weekStart: 0 | 1;
   autoBackup: 'off' | 'daily' | 'weekly' | 'monthly';
@@ -150,6 +168,7 @@ export function newNote(patch: Partial<Note> = {}, now = Date.now()): Note {
     pos: null,
     minimized: false,
     font: '',
+    highlights: [],
     ...patch,
   };
 }
@@ -199,6 +218,7 @@ export function defaultSettings(): Settings {
     font: 'sans',
     fontSize: 'md',
     notifications: true,
+    highlighter: true,
     defaultReminder: 15,
     weekStart: 1,
     autoBackup: 'weekly',
@@ -265,6 +285,17 @@ export function validateRecord(raw: unknown): AnyRecord | null {
         pos,
         minimized: bool(r.minimized),
         font: oneOf<FontKey | ''>(r.font, ['sans', 'serif', 'mono', 'hand', ''], ''),
+        highlights: (Array.isArray(r.highlights) ? r.highlights : [])
+          .filter((h: any) => h && typeof h.id === 'string' && /^[\w-]{1,64}$/.test(h.id) && typeof h.text === 'string' && h.text.trim())
+          .slice(0, 500)
+          .map((h: any) => ({
+            id: h.id,
+            text: h.text.slice(0, 2000),
+            prefix: str(h.prefix).slice(-64),
+            suffix: str(h.suffix).slice(0, 64),
+            color: oneOf(h.color, HIGHLIGHT_COLORS, 'yellow'),
+            createdAt: num(h.createdAt),
+          })),
       };
     }
     case 'folder':
@@ -316,6 +347,7 @@ export function validateRecord(raw: unknown): AnyRecord | null {
         font: oneOf(r.font, ['sans', 'serif', 'mono', 'hand'] as const, d.font),
         fontSize: oneOf(r.fontSize, ['sm', 'md', 'lg'] as const, d.fontSize),
         notifications: r.notifications !== false,
+        highlighter: r.highlighter !== false,
         defaultReminder: typeof r.defaultReminder === 'number' ? r.defaultReminder : r.defaultReminder === null ? null : d.defaultReminder,
         weekStart: r.weekStart === 0 ? 0 : 1,
         autoBackup: oneOf(r.autoBackup, ['off', 'daily', 'weekly', 'monthly'] as const, d.autoBackup),

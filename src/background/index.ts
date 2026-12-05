@@ -23,6 +23,7 @@ export function startBackground() {
 
   async function setup() {
     await p.menus.setup([
+      { id: 'jh-highlight', title: 'Highlight selection', contexts: ['selection'] },
       { id: 'jh-note-selection', title: 'Add selection to a new floating note', contexts: ['selection'] },
       { id: 'jh-note-page', title: 'New floating note on this page', contexts: ['page'] },
       { id: 'jh-task', title: 'Create a task from this page', contexts: ['page', 'selection'] },
@@ -205,6 +206,10 @@ export function startBackground() {
   });
 
   p.menus.onClick((click) => {
+    if (click.id === 'jh-highlight') {
+      if (click.tabId != null) void p.tabs.send(click.tabId, { type: 'jh-highlight' });
+      return;
+    }
     if (click.id === 'jh-task') void quickTaskOn(click.tabId, click.selectionText ?? '', click.pageUrl);
     else void newNoteOn(click.tabId, click.id === 'jh-note-selection' ? (click.selectionText ?? '') : '', click.pageUrl);
   });
