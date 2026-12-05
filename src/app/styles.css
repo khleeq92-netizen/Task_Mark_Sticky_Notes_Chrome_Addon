@@ -399,3 +399,9 @@ select { padding-right: 6px; }
 .task-row.selected, .trash-row.selected { background: var(--accent-soft); }
 .trash-row.selectable { width: 100%; text-align: left; cursor: pointer; }
 .trash-row.selectable .select-mark { color: var(--muted); }
+
+/* smart quick-add */
+.quick-preview { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 2px 0; font-size: 12.5px; }
+.quick-preview .quick-title { font-weight: 600; margin-right: 2px; }
+.quick-preview .chip { padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--text); }
+.quick-add .link.small { flex: none; font-size: 12px; }

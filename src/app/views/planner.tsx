@@ -1,7 +1,8 @@
 import { ArrowDown, ArrowUp, CalendarDays, Check, CheckSquare, ChevronLeft, ChevronRight, Eye, EyeOff, FileText, Globe, Plus, RefreshCw, Save, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { addDays, addMonths, dateStr, friendlyDate, longDate, parseDate, startOfMonth, startOfWeek, timeAgo, today } from '../../core/dates';
-import { compareTasks, displayStatus, isOpen, PRIORITY_LABEL } from '../../core/tasks';
+import { addDays, addMonths, dateStr, friendlyDate, friendlyTime, longDate, parseDate, startOfMonth, startOfWeek, timeAgo, today } from '../../core/dates';
+import { parseQuickAdd, quickAddFound, type QuickAdd } from '../../core/quickadd';
+import { compareTasks, displayStatus, isOpen, PRIORITY_LABEL, RECURRENCE_LABEL } from '../../core/tasks';
 import { PRIORITIES, WIDGETS, type Task, type Widget } from '../../core/types';
 import type { SyncStatus } from '../../sync/engine';
 import type { PublicAuth } from '../../sync/auth';
@@ -131,7 +132,7 @@ export function TasksView({ id }: { id: string }) {
 
   const add = () => {
     if (!quick.trim()) return;
-    createTask({ title: quick.trim(), due: tab === 'today' ? addDays(t, offset) : '' }, false);
+    createTask(quickTask(quick, tab === 'today' ? addDays(t, offset) : ''), false);
     setQuick('');
   };
   const switchTab = (next: Tab) => {
@@ -201,9 +202,11 @@ export function TasksView({ id }: { id: string }) {
       {tab !== 'done' && !selection.active && (
         <div className="quick-add">
           <Plus size={16} className="muted" />
-          <input value={quick} placeholder={tab === 'today' ? 'Add a task for this day and press Enter' : 'Add a task and press Enter'} aria-label="Quick add task" onChange={(e) => setQuick(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
+          <input value={quick} placeholder={tab === 'today' ? 'Add a task for this day — try “Call bank 5pm !high”' : 'Add a task — try “Call bank tomorrow 5pm !high #work”'} aria-label="Quick add task" onChange={(e) => setQuick(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
+          <QuickAddHelp />
         </div>
       )}
+      {tab !== 'done' && !selection.active && <QuickAddPreview text={quick} />}
 
       {total === 0 && tab !== 'week' ? (
         <Empty icon={<CheckSquare size={26} />} title={tasks.length ? 'Nothing here' : 'No tasks yet'} hint={tasks.length ? 'No tasks match this view and these filters.' : 'Type a task above and press Enter.'} />
@@ -256,7 +259,7 @@ export function CalendarView() {
 
   const add = () => {
     if (!quick.trim()) return;
-    createTask({ title: quick.trim(), due: selected }, false);
+    createTask(quickTask(quick, selected), false);
     setQuick('');
   };
 
@@ -299,8 +302,10 @@ export function CalendarView() {
           <h2>{friendlyDate(selected, now)}</h2>
           <div className="quick-add">
             <Plus size={16} className="muted" />
-            <input value={quick} placeholder="Add a task for this day" aria-label="Add a task for the selected day" onChange={(e) => setQuick(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
+            <input value={quick} placeholder="Add a task for this day — try “Gym 6pm”" aria-label="Add a task for the selected day" onChange={(e) => setQuick(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
+            <QuickAddHelp />
           </div>
+          <QuickAddPreview text={quick} />
           {dayTasks.length ? (
             <div className="panel list">{dayTasks.map((task) => <TaskRow key={task.id} task={task} showDate={false} />)}</div>
           ) : (
@@ -454,5 +459,69 @@ export function DashboardView() {
         </Modal>
       )}
     </div>
+  );
+}
+
+// ---- smart quick-add ----------------------------------------------------------------
+
+const dayFirst = () => !(typeof navigator !== 'undefined' && /^en-US\b/i.test(navigator.language));
+
+const parseQuick = (text: string): QuickAdd => parseQuickAdd(text, Date.now(), { dayFirst: dayFirst() });
+
+/** Task fields from a quick-add line. `defaultDue` is used when the line names no date. */
+function quickTask(text: string, defaultDue: string): Partial<Task> {
+  const q = parseQuick(text);
+  return {
+    title: q.title || text.trim(),
+    due: q.due || defaultDue,
+    dueTime: q.dueTime,
+    ...(q.priority ? { priority: q.priority } : {}),
+    ...(q.tags.length ? { tags: q.tags } : {}),
+    ...(q.category ? { category: q.category } : {}),
+    ...(q.recurrence ? { recurrence: q.recurrence } : {}),
+  };
+}
+
+/** Shows what the quick-add line will become, as you type. */
+function QuickAddPreview({ text }: { text: string }) {
+  const now = useNow();
+  if (!text.trim()) return null;
+  const q = parseQuick(text);
+  if (!quickAddFound(q)) return null;
+  return (
+    <div className="quick-preview" aria-live="polite">
+      <span className="quick-title">{q.title || 'Untitled task'}</span>
+      {q.due && <span className="chip">📅 {friendlyDate(q.due, now)}{q.dueTime ? `, ${friendlyTime(q.dueTime)}` : ''}</span>}
+      {q.priority && <span className={`chip prio-${q.priority}`}>{PRIORITY_LABEL[q.priority]}</span>}
+      {q.recurrence && <span className="chip">🔁 {RECURRENCE_LABEL[q.recurrence]}</span>}
+      {q.category && <span className="chip">{q.category}</span>}
+      {q.tags.map((tag) => <span key={tag} className="chip">#{tag}</span>)}
+    </div>
+  );
+}
+
+function QuickAddHelp() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" className="link small" onClick={() => setOpen(true)} title="What can I type here?">Tips</button>
+      {open && (
+        <Modal title="Smart quick-add" onClose={() => setOpen(false)} width={460}>
+          <p className="muted">Type a task in your own words. These are picked up automatically and the rest becomes the title:</p>
+          <table className="shortcuts">
+            <tbody>
+              <tr><td><kbd>tomorrow</kbd> <kbd>friday</kbd> <kbd>25 dec</kbd> <kbd>in 3 days</kbd> <kbd>next week</kbd></td><td>Deadline</td></tr>
+              <tr><td><kbd>5pm</kbd> <kbd>17:30</kbd> <kbd>at 9</kbd> <kbd>noon</kbd> <kbd>tonight</kbd></td><td>Due time</td></tr>
+              <tr><td><kbd>!urgent</kbd> <kbd>!high</kbd> <kbd>!low</kbd> <kbd>!!</kbd></td><td>Priority</td></tr>
+              <tr><td><kbd>#tag</kbd></td><td>Tags</td></tr>
+              <tr><td><kbd>@Work</kbd></td><td>Category</td></tr>
+              <tr><td><kbd>every monday</kbd> <kbd>daily</kbd> <kbd>weekdays</kbd> <kbd>monthly</kbd></td><td>Repeat</td></tr>
+              <tr><td><kbd>"quotes"</kbd></td><td>Keep words exactly as typed</td></tr>
+            </tbody>
+          </table>
+          <p className="muted small">Example: <b>Pay electricity bill 5 jan !high #home monthly</b></p>
+        </Modal>
+      )}
+    </>
   );
 }

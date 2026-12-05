@@ -1,4 +1,5 @@
-import { addDays, today } from '../core/dates';
+import { addDays, friendlyDate, friendlyTime, today } from '../core/dates';
+import { parseQuickAdd, quickAddFound } from '../core/quickadd';
 import { getRecords, getStickyIds, save, watchRecords } from '../core/db';
 import { escapeHtml, hostOf, normalizeUrl, noteMatchesUrl, noteTitle } from '../core/notes';
 import { bindEditor, CONTENT_CSS, editorText, pickImages, runCommand, type RichCommand } from '../core/richtext';
@@ -52,6 +53,8 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 .card { position: absolute; z-index: 2000000000; top: 16px; right: 16px; width: 300px; padding: 14px; border-radius: 12px; background: #fff; color: #23211c;
   pointer-events: auto; box-shadow: 0 10px 34px rgba(0,0,0,.3); display: flex; flex-direction: column; gap: 8px; animation: pop .16s ease-out; }
 .card h3 { margin: 0; font-size: 14px; }
+.qa-preview { font-size: 12px; color: #4f46e5; min-height: 0; }
+.qa-preview:empty { display: none; }
 .card input, .card select { font: inherit; padding: 7px 9px; border: 1px solid #cfccc3; border-radius: 8px; background: #fff; color: inherit; width: 100%; }
 .card input:focus, .card select:focus { outline: 2px solid #4f46e5; outline-offset: 1px; }
 .row { display: flex; gap: 8px; }
@@ -369,8 +372,28 @@ async function createNote(text: string) {
 function quickTask(text: string) {
   const target = ensureLayer();
   target.querySelector('.card')?.remove();
-  const title = h('input', { placeholder: 'What needs doing?', 'aria-label': 'Task title', maxlength: '200' });
+  const title = h('input', { placeholder: 'e.g. Reply to Sam tomorrow 5pm !high', 'aria-label': 'Task title', maxlength: '200' });
+  const preview = h('div', { class: 'qa-preview', 'aria-live': 'polite' });
+  const dayFirst = !/^en-US\b/i.test(navigator.language);
+  const parse = () => parseQuickAdd(title.value, Date.now(), { dayFirst });
+  const showPreview = () => {
+    const q = parse();
+    if (!title.value.trim() || !quickAddFound(q)) {
+      preview.textContent = '';
+      return;
+    }
+    const bits = [
+      q.due && `📅 ${friendlyDate(q.due)}${q.dueTime ? `, ${friendlyTime(q.dueTime)}` : ''}`,
+      q.priority && `${q.priority[0].toUpperCase()}${q.priority.slice(1)} priority`,
+      q.recurrence && `🔁 ${q.recurrence}`,
+      q.category,
+      ...q.tags.map((tag) => `#${tag}`),
+    ].filter(Boolean);
+    preview.textContent = `→ ${q.title || 'Untitled'} · ${bits.join(' · ')}`;
+  };
+  title.addEventListener('input', showPreview);
   title.value = text.trim().replace(/\s+/g, ' ').slice(0, 200);
+  showPreview();
   const due = h('input', { type: 'date', 'aria-label': 'Due date' });
   const priority = h('select', { 'aria-label': 'Priority' });
   for (const p of PRIORITIES) priority.append(h('option', { value: p, text: p[0].toUpperCase() + p.slice(1) + ' priority' }));
@@ -379,7 +402,7 @@ function quickTask(text: string) {
   const tomorrowBtn = h('button', { class: 'btn', type: 'button', text: 'Tomorrow' });
   const cancel = h('button', { class: 'btn', type: 'button', text: 'Cancel' });
   const add = h('button', { class: 'btn primary', type: 'submit', text: 'Add task' });
-  const form = h('form', { class: 'card' }, h('h3', { text: 'Quick task' }), title, h('div', { class: 'row' }, due, priority), h('div', { class: 'row' }, todayBtn, tomorrowBtn), h('div', { class: 'row' }, cancel, add));
+  const form = h('form', { class: 'card' }, h('h3', { text: 'Quick task' }), title, preview, h('div', { class: 'row' }, due, priority), h('div', { class: 'row' }, todayBtn, tomorrowBtn), h('div', { class: 'row' }, cancel, add));
   todayBtn.addEventListener('click', () => (due.value = today()));
   tomorrowBtn.addEventListener('click', () => (due.value = addDays(today(), 1)));
   cancel.addEventListener('click', () => form.remove());
@@ -388,8 +411,25 @@ function quickTask(text: string) {
     e.preventDefault();
     if (!title.value.trim()) return title.focus();
     const settings = await loadSettings();
+    // Fields set by hand win over what was typed in the title.
+    const q = parse();
+    const dueDate = due.value || q.due;
+    const pickedPriority = priority.value !== 'medium' ? (priority.value as Priority) : (q.priority ?? 'medium');
     try {
-      await save(newTask({ title: title.value.trim(), due: due.value, priority: priority.value as Priority, sourceUrl: location.href, description: document.title, reminder: due.value ? settings.defaultReminder : null }));
+      await save(
+        newTask({
+          title: q.title || title.value.trim(),
+          due: dueDate,
+          dueTime: q.dueTime,
+          priority: pickedPriority,
+          tags: q.tags,
+          category: q.category ?? '',
+          recurrence: q.recurrence ?? 'none',
+          sourceUrl: location.href,
+          description: document.title,
+          reminder: dueDate ? settings.defaultReminder : null,
+        }),
+      );
       form.remove();
       toast('Task added to Task-Mark-stickynote');
     } catch {
