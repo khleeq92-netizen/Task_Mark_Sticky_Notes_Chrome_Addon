@@ -27,11 +27,17 @@ FLOATING STICKY NOTES
 • Drag, resize, minimise and recolour notes; edit them right on the page.
 • Rich text: bold, lists, checklists, headings, fonts and sizes.
 • Select text on a page and right-click to turn it into a new note.
+• Highlight text on any page in four colours; highlights come back every time you visit.
+• Paste screenshots straight into a note.
 
 TASKS AND REMINDERS
 • Deadlines, due times, priorities, categories, tags and subtasks.
 • Repeating tasks: daily, weekdays, weekly, monthly, yearly.
 • Reminders open a pop-up in front of whatever you are doing, with a chime — mark done or snooze for 5 minutes, 15 minutes or an hour.
+• Smart quick-add: type “Call the bank tomorrow 5pm !high #personal” and the date, time, priority and tag are filled in for you.
+• Board view: drag tasks between To do, In progress and Done.
+• Focus timer: 25-minute focus sessions on a task, with the time spent recorded.
+• A morning briefing of today’s and overdue tasks, once a day at a time you choose.
 • Today, week and month views, a calendar, and a dashboard of what is due and overdue.
 
 ORGANISE

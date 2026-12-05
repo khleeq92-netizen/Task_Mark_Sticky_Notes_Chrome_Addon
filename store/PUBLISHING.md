@@ -3,7 +3,7 @@
 About 30–45 minutes of clicking, then Google's review (usually a few days; extensions that run on all websites can take up to a couple of weeks).
 
 You need:
-- `task-mark-stickynote-extension-v2.2.0.zip` — the upload file (already includes your Firebase project, so sync works for anyone who installs it).
+- `task-mark-stickynote-extension-v2.4.0.zip` — the upload file (already includes your Firebase project, so sync works for anyone who installs it).
 - This `store/` folder — images and `LISTING.md` with all the text to paste.
 
 ---
@@ -31,8 +31,8 @@ Keep the unpacked copy until the store version is installed and signed in, then 
 ## 2. Upload the extension
 
 1. In the dashboard, click **New item** (or **Add new item**).
-2. Upload `task-mark-stickynote-extension-v2.2.0.zip`. Do not unzip it.
-3. The name, version (2.2.0), icon and summary are read from the file.
+2. Upload `task-mark-stickynote-extension-v2.4.0.zip`. Do not unzip it.
+3. The name, version (2.4.0), icon and summary are read from the file.
 
 ## 3. Store listing tab
 

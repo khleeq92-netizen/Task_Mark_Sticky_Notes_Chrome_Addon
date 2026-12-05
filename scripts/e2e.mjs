@@ -329,6 +329,58 @@ try {
   check('Select all moves every note to the trash, and Undo brings them back', !!allTrashed && !!allBack, `${before} notes`);
   await bulk.close();
 
+  // ---- v2.4 features: quick-add, board, focus timer, briefing, highlights ----
+  const hub2 = await browser.newPage();
+  await hub2.goto(`chrome-extension://${id}/app.html#/tasks`);
+  await until(() => hub2.evaluate(() => !!document.querySelector('input[aria-label="Quick add task"]')));
+  await hub2.type('input[aria-label="Quick add task"]', 'Pay rent tomorrow 6pm !urgent #home @Personal');
+  await hub2.keyboard.press('Enter');
+  const quickTask = await until(async () => (await records()).find((r) => r.type === 'task' && r.title === 'Pay rent'));
+  check('smart quick-add fills in date, time, priority, tag and category', quickTask?.dueTime === '18:00' && quickTask.priority === 'urgent' && quickTask.tags.includes('home') && quickTask.category === 'Personal' && !!quickTask.due, quickTask ? `${quickTask.due} ${quickTask.dueTime}` : '');
+
+  await hub2.evaluate(() => [...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'Board').click());
+  await until(() => hub2.evaluate(() => !!document.querySelector('.board-card')));
+  await hub2.evaluate(() => [...document.querySelectorAll('.board-card')].find((c) => c.textContent.includes('Pay rent')).querySelector('[aria-label="Move to In progress"]').click());
+  const boardMoved = await until(async () => (await records()).find((r) => r.id === quickTask.id && r.status === 'in_progress'));
+  check('board view moves a task to In progress', !!boardMoved);
+
+  await hub2.evaluate((taskId) => chrome.runtime.sendMessage({ type: 'focus-start', taskId, mode: 'focus' }), quickTask.id);
+  const badge = await until(() => sw(() => chrome.action.getBadgeText({})).then((text) => (text.endsWith('m') ? text : null)));
+  const chip = await until(() => hub2.evaluate(() => document.querySelector('.focus-chip')?.textContent));
+  await hub2.evaluate(() => chrome.runtime.sendMessage({ type: 'focus-stop' }));
+  const cleared = await until(() => sw(() => chrome.action.getBadgeText({})).then((text) => text === ''));
+  check('focus timer shows a countdown and a toolbar badge, and stops', !!badge && !!chip && !!cleared, `badge ${badge}`);
+
+  await hub2.evaluate(() => chrome.runtime.sendMessage({ type: 'briefing-now' }));
+  const briefTarget = await browser.waitForTarget((t) => t.url().endsWith('/alert.html'), { timeout: 8000 }).catch(() => null);
+  const briefPage = await briefTarget?.page();
+  const briefText = await until(() => briefPage?.evaluate(() => document.querySelector('.briefing h2')?.textContent));
+  await briefPage?.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent === 'Got it').click());
+  check('morning briefing preview opens and closes', !!briefText?.includes('your day'));
+  await hub2.close();
+
+  const hlPage = await browser.newPage();
+  await hlPage.goto(`${base}/highlight-me`);
+  await until(() => hlPage.evaluate(() => !!document.getElementById('p')));
+  await hlPage.bringToFront();
+  const hlTab = await sw(async () => (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0]?.id);
+  await until(() => sw((tabId) => chrome.tabs.sendMessage(tabId, { type: 'jh-ping' }).catch(() => null), hlTab));
+  await hlPage.evaluate(() => {
+    const text = document.getElementById('p').firstChild;
+    const range = document.createRange();
+    range.setStart(text, 0);
+    range.setEnd(text, 9);
+    getSelection().removeAllRanges();
+    getSelection().addRange(range);
+  });
+  await sw((tabId) => chrome.tabs.sendMessage(tabId, { type: 'jh-highlight' }), hlTab);
+  const marked = await until(() => hlPage.evaluate(() => document.querySelector('mark[data-jh-hl]')?.textContent));
+  const hlNote = await until(async () => (await records()).find((r) => r.type === 'note' && r.highlights?.length === 1));
+  await hlPage.reload();
+  const restored = await until(() => hlPage.evaluate(() => document.querySelector('mark[data-jh-hl]')?.textContent), 8000);
+  check('highlighting text saves it and restores it after a reload', marked === 'Some text' && !!hlNote && restored === 'Some text', hlNote?.title ?? '');
+  await hlPage.close();
+
   // ---- sync stays off (and harmless) without an account ----
   const status = await sw(async () => (await chrome.storage.local.get('local:syncStatus'))['local:syncStatus'] ?? { state: 'off' });
   check('cloud sync is off until the user signs in', status.state === 'off');
