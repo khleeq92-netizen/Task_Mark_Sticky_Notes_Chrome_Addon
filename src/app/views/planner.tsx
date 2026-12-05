@@ -9,7 +9,7 @@ import type { PublicAuth } from '../../sync/auth';
 import { platform } from '../../platform';
 import { createNote, createTask, requestSync, stickyOnPage } from '../actions';
 import { NoteCard, TaskEditor, TaskRow } from '../components';
-import { completeMany, restoreMany, trashMany, updateSettings, useData, useLocal, useNow } from '../store';
+import { completeMany, restoreMany, setTaskStatus, trashMany, updateSettings, useData, useLocal, useNow } from '../store';
 import { Empty, go, IconButton, Modal, PageHead, SelectBar, toast, useSelection } from '../ui';
 
 // ---- shared: sync status ------------------------------------------------------
@@ -39,9 +39,10 @@ export function useSync() {
 
 // ---- Tasks -------------------------------------------------------------------------
 
-type Tab = 'all' | 'today' | 'week' | 'month' | 'done';
+type Tab = 'all' | 'board' | 'today' | 'week' | 'month' | 'done';
 const TABS: { key: Tab; label: string }[] = [
   { key: 'all', label: 'All' },
+  { key: 'board', label: 'Board' },
   { key: 'today', label: 'Day' },
   { key: 'week', label: 'Week' },
   { key: 'month', label: 'Month' },
@@ -109,7 +110,7 @@ export function TasksView({ id }: { id: string }) {
     range = parseDate(first).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
     const inMonth = filtered.filter((x) => x.due >= first && x.due < next);
     for (const day of [...new Set(inMonth.map((x) => x.due))].sort()) groups.push({ label: friendlyDate(day, now), tasks: inMonth.filter((x) => x.due === day), showDate: false });
-  } else {
+  } else if (tab === 'done') {
     groups.push({ label: 'Completed', tasks: filtered.filter((x) => !isOpen(x)).sort((a, b) => (b.completedAt ?? 0) - (a.completedAt ?? 0)) });
   }
 
@@ -143,7 +144,7 @@ export function TasksView({ id }: { id: string }) {
   return (
     <div className="page">
       <PageHead title="Tasks" subtitle={`${tasks.filter(isOpen).length} open · ${tasks.filter((x) => displayStatus(x, now) === 'overdue').length} overdue`}>
-        {tasks.length > 0 && !selection.active && <button className="btn" onClick={selection.start}><CheckSquare size={16} /> Select</button>}
+        {tasks.length > 0 && !selection.active && tab !== 'board' && <button className="btn" onClick={selection.start}><CheckSquare size={16} /> Select</button>}
         <button className="btn primary" onClick={() => createTask({ due: tab === 'today' ? addDays(t, offset) : '' })}><Plus size={16} /> New task</button>
       </PageHead>
 
@@ -208,7 +209,9 @@ export function TasksView({ id }: { id: string }) {
       )}
       {tab !== 'done' && !selection.active && <QuickAddPreview text={quick} />}
 
-      {total === 0 && tab !== 'week' ? (
+      {tab === 'board' ? (
+        <TaskBoard tasks={filtered} now={now} />
+      ) : total === 0 && tab !== 'week' ? (
         <Empty icon={<CheckSquare size={26} />} title={tasks.length ? 'Nothing here' : 'No tasks yet'} hint={tasks.length ? 'No tasks match this view and these filters.' : 'Type a task above and press Enter.'} />
       ) : (
         visible.map((g) => (
@@ -523,5 +526,89 @@ function QuickAddHelp() {
         </Modal>
       )}
     </>
+  );
+}
+
+// ---- board view ---------------------------------------------------------------------
+
+const COLUMNS: { status: Task['status']; label: string }[] = [
+  { status: 'pending', label: 'To do' },
+  { status: 'in_progress', label: 'In progress' },
+  { status: 'completed', label: 'Done' },
+];
+const DONE_DAYS = 14;
+
+/** To do / In progress / Done. Drag cards between columns, or use the arrows. */
+function TaskBoard({ tasks, now }: { tasks: Task[]; now: number }) {
+  const [over, setOver] = useState<Task['status'] | null>(null);
+  const columns = COLUMNS.map((c) => {
+    let list = tasks.filter((x) => x.status === c.status);
+    let hidden = 0;
+    if (c.status === 'completed') {
+      const recent = list.filter((x) => (x.completedAt ?? 0) > now - DONE_DAYS * 86400000).sort((a, b) => (b.completedAt ?? 0) - (a.completedAt ?? 0));
+      hidden = list.length - recent.length;
+      list = recent;
+    }
+    return { ...c, list, hidden };
+  });
+  const move = (id: string, status: Task['status']) => setTaskStatus(id, status);
+  return (
+    <div className="board" role="list" aria-label="Task board">
+      {columns.map((c, ci) => (
+        <section
+          key={c.status}
+          className={`board-col ${over === c.status ? 'over' : ''}`}
+          aria-label={c.label}
+          onDragOver={(e) => {
+            if (!e.dataTransfer.types.includes('application/x-task')) return;
+            e.preventDefault();
+            setOver(c.status);
+          }}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(null);
+          }}
+          onDrop={(e) => {
+            const id = e.dataTransfer.getData('application/x-task');
+            setOver(null);
+            if (id) {
+              e.preventDefault();
+              move(id, c.status);
+            }
+          }}
+        >
+          <h2>{c.label} <span className="count">{c.list.length}</span></h2>
+          <div className="board-cards">
+            {c.list.map((x) => {
+              const status = displayStatus(x, now);
+              return (
+                <article
+                  key={x.id}
+                  className={`board-card prio-${x.priority} ${status === 'overdue' ? 'overdue' : ''}`}
+                  draggable
+                  onDragStart={(e) => {
+                    e.dataTransfer.setData('application/x-task', x.id);
+                    e.dataTransfer.effectAllowed = 'move';
+                  }}
+                >
+                  <button type="button" className="board-title" onClick={() => go('tasks', x.id)}>{x.title || 'Untitled task'}</button>
+                  <div className="board-meta">
+                    {x.due && <span className={status === 'overdue' ? 'bad' : ''}>{friendlyDate(x.due, now)}{x.dueTime ? `, ${friendlyTime(x.dueTime)}` : ''}</span>}
+                    {x.priority !== 'medium' && <span className={`badge prio-${x.priority}`}>{PRIORITY_LABEL[x.priority]}</span>}
+                    {x.category && <span className="badge">{x.category}</span>}
+                    {x.subtasks.length > 0 && <span>{x.subtasks.filter((s) => s.done).length}/{x.subtasks.length}</span>}
+                  </div>
+                  <div className="board-move">
+                    {ci > 0 && <button type="button" className="icon-btn" title={`Move to ${COLUMNS[ci - 1].label}`} aria-label={`Move to ${COLUMNS[ci - 1].label}`} onClick={() => move(x.id, COLUMNS[ci - 1].status)}><ChevronLeft size={15} /></button>}
+                    {ci < COLUMNS.length - 1 && <button type="button" className="icon-btn" title={`Move to ${COLUMNS[ci + 1].label}`} aria-label={`Move to ${COLUMNS[ci + 1].label}`} onClick={() => move(x.id, COLUMNS[ci + 1].status)}><ChevronRight size={15} /></button>}
+                  </div>
+                </article>
+              );
+            })}
+            {!c.list.length && <p className="muted small board-empty">{c.status === 'completed' ? 'Nothing finished lately' : 'Drop tasks here'}</p>}
+            {c.hidden > 0 && <p className="muted small board-empty">{c.hidden} older in Completed</p>}
+          </div>
+        </section>
+      ))}
+    </div>
   );
 }

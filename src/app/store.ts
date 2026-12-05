@@ -124,6 +124,16 @@ export function completeMany(ids: string[]): number {
   return changed.filter((r) => r.type === 'task' && r.status === 'completed').length;
 }
 
+/** Moves a task to a board column. Completing goes through completeTask, so repeating tasks get their next copy. */
+export function setTaskStatus(id: string, status: Task['status']) {
+  const task = records.get(id);
+  if (!task || task.type !== 'task' || task.status === status) return;
+  if (status === 'completed') {
+    const { done, next } = completeTask(task);
+    saveRecords(...(next ? [done, next] : [done]));
+  } else saveRecord({ ...reopenTask(task), status });
+}
+
 export function toggleTask(id: string) {
   const task = records.get(id);
   if (!task || task.type !== 'task') return;

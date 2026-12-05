@@ -405,3 +405,22 @@ select { padding-right: 6px; }
 .quick-preview .quick-title { font-weight: 600; margin-right: 2px; }
 .quick-preview .chip { padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--text); }
 .quick-add .link.small { flex: none; font-size: 12px; }
+
+/* task board */
+.board { display: grid; grid-template-columns: repeat(3, minmax(220px, 1fr)); gap: 12px; margin-top: 12px; overflow-x: auto; padding-bottom: 6px; align-items: start; }
+.board-col { background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; padding: 10px; min-height: 160px; transition: background .12s, border-color .12s; }
+.board-col.over { border-color: var(--accent); background: var(--accent-soft); }
+.board-col h2 { font-size: 13px; margin: 2px 4px 10px; display: flex; align-items: center; gap: 6px; }
+.board-cards { display: flex; flex-direction: column; gap: 8px; }
+.board-card { position: relative; background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--border); border-radius: 9px; padding: 9px 10px 8px; cursor: grab; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
+.board-card:active { cursor: grabbing; }
+.board-card.prio-urgent { border-left-color: #d6336c; } .board-card.prio-high { border-left-color: #e8590c; } .board-card.prio-low { border-left-color: #a8a49a; }
+.board-card.overdue { background: color-mix(in srgb, var(--bad) 6%, var(--surface)); }
+.board-title { display: block; width: 100%; text-align: left; font-weight: 600; font-size: 13.5px; line-height: 1.35; padding-right: 54px; overflow-wrap: anywhere; }
+.board-meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 5px; font-size: 11.5px; color: var(--muted); align-items: center; }
+.board-meta .bad { color: var(--bad); font-weight: 600; }
+.board-move { position: absolute; top: 5px; right: 4px; display: flex; gap: 0; opacity: .55; }
+.board-card:hover .board-move, .board-card:focus-within .board-move { opacity: 1; }
+.board-move .icon-btn { width: 24px; height: 24px; }
+.board-empty { text-align: center; padding: 14px 4px; }
+@media (max-width: 760px) { .board { grid-template-columns: repeat(3, minmax(210px, 82%)); scroll-snap-type: x mandatory; } .board-col { scroll-snap-align: start; } }
