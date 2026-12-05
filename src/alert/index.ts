@@ -1,5 +1,6 @@
-import { ALERTS, describeDue, SNOOZE_OPTIONS, TEST_ALERT_ID, type AlertItem } from '../core/alerts';
-import { getLocal, getRecords, save, setLocal, watchLocal, watchRecords } from '../core/db';
+import { ALERTS, BRIEFING_ID, BRIEFING_PREFS, briefingTasks, DEFAULT_BRIEFING, describeDue, SNOOZE_LATER, SNOOZE_OPTIONS, snoozeUntil, TEST_ALERT_ID, type AlertItem, type BriefingPrefs } from '../core/alerts';
+import { friendlyDate, friendlyTime, longDate } from '../core/dates';
+import { getLocal, getRecords, loadAll, save, setLocal, watchLocal, watchRecords } from '../core/db';
 import { loadSettings } from '../core/settings';
 import { completeTask, PRIORITY_LABEL } from '../core/tasks';
 import { ACCENTS, type Task } from '../core/types';
@@ -65,6 +66,16 @@ function taskCard(task: Task) {
       }),
     );
   }
+  for (const option of SNOOZE_LATER) {
+    snoozeRow.append(
+      button(option.label, 'chip', async () => {
+        const [settings, briefing] = await Promise.all([loadSettings(), getLocal<Partial<BriefingPrefs>>(BRIEFING_PREFS, {})]);
+        const until = snoozeUntil(option.key, Date.now(), briefing.time ?? DEFAULT_BRIEFING.time, settings.weekStart);
+        await platform.runtime.send({ type: 'snooze', taskId: task.id, minutes: 60, until });
+        await remove(task.id);
+      }),
+    );
+  }
   const details = task.description.trim();
   return el(
     'article',
@@ -94,12 +105,54 @@ function taskCard(task: Task) {
   );
 }
 
+async function completeOne(task: Task) {
+  const [fresh] = (await getRecords([task.id])) as Task[];
+  if (!fresh || fresh.status === 'completed') return;
+  const { done, next } = completeTask(fresh);
+  await save(...(next ? [done, next] : [done]));
+}
+
+/** The morning briefing: overdue and today's tasks, tick them off right here. */
+function briefingCard(all: Task[]) {
+  const { overdue, today: dueToday } = briefingTasks(all);
+  const row = (task: Task, late: boolean) => {
+    const tick = el('button', { type: 'button', className: 'tick', title: 'Mark done' });
+    tick.setAttribute('aria-label', `Mark “${task.title || 'Untitled task'}” done`);
+    tick.addEventListener('click', () => void completeOne(task));
+    const when = late ? `Overdue · ${friendlyDate(task.due)}${task.dueTime ? ` ${friendlyTime(task.dueTime)}` : ''}` : task.dueTime ? friendlyTime(task.dueTime) : 'Today';
+    return el('li', { className: late ? 'late' : '' }, tick, el('span', { className: 'b-title', textContent: task.title || 'Untitled task' }), el('span', { className: 'b-when', textContent: when }));
+  };
+  const total = overdue.length + dueToday.length;
+  const summary = total ? [dueToday.length && `${dueToday.length} due today`, overdue.length && `${overdue.length} overdue`].filter(Boolean).join(' · ') : 'Nothing left for today. Nice work!';
+  const items = [...overdue.slice(0, 8).map((x) => row(x, true)), ...dueToday.slice(0, 8).map((x) => row(x, false))];
+  return el(
+    'article',
+    { className: 'card briefing' },
+    el('h2', { textContent: `Good ${new Date().getHours() < 12 ? 'morning' : new Date().getHours() < 18 ? 'afternoon' : 'evening'} — here’s your day` }),
+    el('p', { className: 'when', textContent: `${longDate()} · ${summary}` }),
+    items.length ? el('ul', { className: 'b-list' }, ...items) : '',
+    total > items.length ? el('p', { className: 'desc', textContent: `…and ${total - items.length} more.` }) : '',
+    el(
+      'div',
+      { className: 'actions' },
+      button('Open my tasks', 'btn primary', async () => {
+        await platform.runtime.send({ type: 'open-app', hash: '#/tasks' });
+        await remove(BRIEFING_ID);
+      }),
+      button('Got it', 'btn', () => remove(BRIEFING_ID)),
+    ),
+  );
+}
+
 async function render() {
   const alerts = await getLocal<AlertItem[]>(ALERTS, []);
-  const tasks = new Map(((await getRecords(alerts.map((a) => a.taskId).filter((id) => id !== TEST_ALERT_ID))) as Task[]).map((t) => [t.id, t]));
+  const special = new Set([TEST_ALERT_ID, BRIEFING_ID]);
+  const tasks = new Map(((await getRecords(alerts.map((a) => a.taskId).filter((id) => !special.has(id)))) as Task[]).map((t) => [t.id, t]));
+  const allTasks = alerts.some((a) => a.taskId === BRIEFING_ID) ? ((await loadAll()).filter((r) => r.type === 'task' && !r.purged) as Task[]) : [];
   const cards = alerts
     .map((a) => {
       if (a.taskId === TEST_ALERT_ID) return testCard();
+      if (a.taskId === BRIEFING_ID) return briefingCard(allTasks);
       const task = tasks.get(a.taskId);
       return task && !task.deletedAt && task.status !== 'completed' ? taskCard(task) : null;
     })
@@ -110,9 +163,13 @@ async function render() {
     window.close();
     return;
   }
-  const count = cards.length;
-  heading.textContent = count === 1 ? 'Task reminder' : `${count} task reminders`;
-  document.title = `⏰ ${count === 1 ? 'Task reminder' : `${count} reminders`} — Task-Mark-stickynote`;
+  const hasBriefing = cards.some((c) => c.classList.contains('briefing'));
+  const count = cards.length - (hasBriefing ? 1 : 0);
+  const onlyBriefing = hasBriefing && count === 0;
+  const bell = document.querySelector('.bell');
+  if (bell) bell.textContent = onlyBriefing ? '☀️' : '⏰';
+  heading.textContent = onlyBriefing ? 'Your day' : count === 1 ? 'Task reminder' : `${count} task reminders`;
+  document.title = `${onlyBriefing ? '☀️ Your day' : `⏰ ${count === 1 ? 'Task reminder' : `${count} reminders`}`} — Task-Mark-stickynote`;
   list.replaceChildren(...cards);
 }
 

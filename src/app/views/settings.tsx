@@ -1,6 +1,6 @@
 import { Cloud, Copy, Download, KeyRound, LogOut, RefreshCw, RotateCcw, Save, Trash2, Upload } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { ALERT_PREFS, DEFAULT_ALERT_PREFS, type AlertPrefs } from '../../core/alerts';
+import { ALERT_PREFS, BRIEFING_PREFS, DEFAULT_ALERT_PREFS, DEFAULT_BRIEFING, type AlertPrefs, type BriefingPrefs } from '../../core/alerts';
 import { buildBackup, deleteSnapshot, parseBackup, readSnapshot, restoreBackup, type SnapshotMeta } from '../../core/backup';
 import { timeAgo } from '../../core/dates';
 import { loadAll, setLocal } from '../../core/db';
@@ -405,6 +405,7 @@ function AlertPrefsRows({ disabled }: { disabled: boolean }) {
         <div><strong>Alert sound</strong><p className="muted small">Play a chime until you respond (up to 30 seconds). This browser profile only.</p></div>
         <label className="switch"><input type="checkbox" disabled={disabled} checked={prefs.sound} onChange={(e) => change({ sound: e.target.checked })} /><span aria-hidden="true" /><span className="sr-only">Alert sound</span></label>
       </div>
+      <BriefingRow disabled={disabled} />
       <div className="setting">
         <div><strong>Test reminder</strong><p className="muted small">Check that you can see and hear reminders on this computer.</p></div>
         <button type="button" className="btn" disabled={disabled} onClick={() => void test()}>Send test reminder</button>
@@ -453,5 +454,25 @@ function BrowserShortcuts() {
         <button type="button" className="btn" onClick={() => void platform.tabs.open('chrome://extensions/shortcuts')}>Change shortcuts</button>
       </div>
     </>
+  );
+}
+
+/** Morning briefing: once a day, today's and overdue tasks. Per browser profile. */
+function BriefingRow({ disabled }: { disabled: boolean }) {
+  const saved = useLocal<Partial<BriefingPrefs>>(BRIEFING_PREFS, {});
+  const prefs = { ...DEFAULT_BRIEFING, ...saved };
+  const change = (patch: Partial<BriefingPrefs>) => void setLocal(BRIEFING_PREFS, { ...prefs, ...patch });
+  return (
+    <div className="setting">
+      <div>
+        <strong>Morning briefing</strong>
+        <p className="muted small">Once a day, a pop-up with today’s and overdue tasks. Skipped when nothing is due. If Chrome is closed at that time, it shows when you next open it that day. This browser profile only.</p>
+      </div>
+      <div className="row" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+        <input type="time" aria-label="Briefing time" value={prefs.time} disabled={disabled || !prefs.enabled} onChange={(e) => e.target.value && change({ time: e.target.value })} style={{ width: 120 }} />
+        <button type="button" className="btn small" disabled={disabled} onClick={() => void platform.runtime.send({ type: 'briefing-now' }).catch(() => toast('Could not show the briefing.'))}>Preview</button>
+        <label className="switch"><input type="checkbox" disabled={disabled} checked={prefs.enabled} onChange={(e) => change({ enabled: e.target.checked })} /><span aria-hidden="true" /><span className="sr-only">Morning briefing</span></label>
+      </div>
+    </div>
   );
 }

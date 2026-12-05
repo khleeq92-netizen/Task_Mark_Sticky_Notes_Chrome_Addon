@@ -1,5 +1,6 @@
-import { ALERT_PREFS, ALERT_WINDOW, ALERTS, DEFAULT_ALERT_PREFS, mergeAlerts, SNOOZES, TEST_ALERT_ID, type AlertItem, type AlertPrefs } from '../core/alerts';
+import { ALERT_PREFS, ALERT_WINDOW, ALERTS, BRIEFING_ID, BRIEFING_PREFS, BRIEFING_SHOWN, briefingPlan, briefingTasks, DEFAULT_ALERT_PREFS, DEFAULT_BRIEFING, mergeAlerts, SNOOZES, TEST_ALERT_ID, type AlertItem, type AlertPrefs, type BriefingPrefs } from '../core/alerts';
 import { autoBackupDue } from '../core/backup';
+import { today } from '../core/dates';
 import { friendlyDate, friendlyTime } from '../core/dates';
 import { getLocal, loadAll, putRaw, rebuildStickyIndex, save, setLocal } from '../core/db';
 import { hostOf, normalizeUrl, textToHtml } from '../core/notes';
@@ -30,6 +31,7 @@ export function startBackground() {
     await p.alarms.set('maintenance', { delayInMinutes: 2, periodInMinutes: 60 });
     await rebuildStickyIndex();
     await checkReminders();
+    await checkBriefing();
   }
 
   /** Sends due reminders (and finished snoozes) and sets one alarm for the next upcoming one. */
@@ -76,18 +78,48 @@ export function startBackground() {
   }
 
   /** The pop-up window in front of everything, the chime, and a system notification as a backup. */
+  async function openAlertWindow() {
+    const open = await getLocal<number | null>(ALERT_WINDOW, null);
+    if (open == null || !(await p.windows.raise(open))) {
+      const id = await p.windows.alert(p.runtime.url('alert.html'), 440, 460);
+      await setLocal(ALERT_WINDOW, id ?? null);
+    }
+  }
+
   async function raiseAlerts(items: AlertItem[], tasks: Task[]) {
     const prefs = { ...DEFAULT_ALERT_PREFS, ...(await getLocal<Partial<AlertPrefs>>(ALERT_PREFS, {})) };
     await setLocal(ALERTS, mergeAlerts(await getLocal<AlertItem[]>(ALERTS, []), items));
-    if (prefs.popup) {
-      const open = await getLocal<number | null>(ALERT_WINDOW, null);
-      if (open == null || !(await p.windows.raise(open))) {
-        const id = await p.windows.alert(p.runtime.url('alert.html'), 440, 420);
-        await setLocal(ALERT_WINDOW, id ?? null);
-      }
-    }
+    if (prefs.popup) await openAlertWindow();
     if (prefs.sound) await p.sound.play();
     for (const task of tasks) await notify(task);
+  }
+
+  // ---- morning briefing ----
+
+  /** Shows today's briefing if it is due (once a day), and schedules the next one. */
+  async function checkBriefing() {
+    const prefs = { ...DEFAULT_BRIEFING, ...(await getLocal<Partial<BriefingPrefs>>(BRIEFING_PREFS, {})) };
+    const plan = briefingPlan(prefs, await getLocal<string>(BRIEFING_SHOWN, ''));
+    if (plan.next != null) await p.alarms.set('briefing', { when: plan.next });
+    else await p.alarms.clear('briefing');
+    if (!plan.showNow) return;
+    await setLocal(BRIEFING_SHOWN, today());
+    const settings = await loadSettings();
+    if (!settings.notifications) return;
+    const tasks = (await loadAll()).filter((r): r is Task => r.type === 'task' && !r.purged);
+    const { overdue, today: dueToday } = briefingTasks(tasks);
+    if (!overdue.length && !dueToday.length) return; // nothing to say: stay quiet
+    await showBriefing(overdue.length, dueToday.length);
+  }
+
+  async function showBriefing(overdue: number, dueToday: number) {
+    const prefs = { ...DEFAULT_ALERT_PREFS, ...(await getLocal<Partial<AlertPrefs>>(ALERT_PREFS, {})) };
+    await setLocal(ALERTS, mergeAlerts(await getLocal<AlertItem[]>(ALERTS, []), [{ taskId: BRIEFING_ID, at: Date.now() }]));
+    if (prefs.popup) await openAlertWindow();
+    else {
+      const parts = [dueToday && `${dueToday} due today`, overdue && `${overdue} overdue`].filter(Boolean).join(', ');
+      await p.notifications.show('briefing', 'Your day', parts || 'Nothing due today.');
+    }
   }
 
   const notify = (task: Task) =>
@@ -97,9 +129,9 @@ export function startBackground() {
       `${task.title || 'Untitled task'} — due ${friendlyDate(task.due)}${task.dueTime ? ` at ${friendlyTime(task.dueTime)}` : ''}`,
     );
 
-  async function snooze(taskId: string, minutes: number) {
+  async function snooze(taskId: string, minutes: number, until?: number) {
     const snoozes = await getLocal<Record<string, number>>(SNOOZES, {});
-    snoozes[taskId] = Date.now() + minutes * 60000;
+    snoozes[taskId] = until && until > Date.now() ? until : Date.now() + minutes * 60000;
     await setLocal(SNOOZES, snoozes);
     await checkReminders();
   }
@@ -144,6 +176,7 @@ export function startBackground() {
   p.runtime.onStartup(() => void setup());
 
   p.storage.onChanged((changes) => {
+    if ('local:' + BRIEFING_PREFS in changes) void checkBriefing();
     if (!Object.keys(changes).some((key) => key.startsWith('r:'))) return;
     void p.alarms.set('sync-soon', { delayInMinutes: 0.5 });
     clearTimeout(reminderTimer);
@@ -153,7 +186,8 @@ export function startBackground() {
   p.alarms.onAlarm((name) => {
     if (name === 'sync' || name === 'sync-soon') void runSync();
     else if (name === 'reminder') void checkReminders();
-    else if (name === 'maintenance') void maintenance();
+    else if (name === 'maintenance') void maintenance().then(checkBriefing);
+    else if (name === 'briefing') void checkBriefing();
   });
 
   p.windows.onRemoved((id) => {
@@ -198,7 +232,15 @@ export function startBackground() {
       case 'check-reminders':
         return checkReminders().then(() => true);
       case 'snooze':
-        return snooze(String(message.taskId), Number(message.minutes) || 5).then(() => true);
+        return snooze(String(message.taskId), Number(message.minutes) || 5, Number(message.until) || undefined).then(() => true);
+      case 'briefing-now': {
+        // "Preview" from Settings: show it even when nothing is due.
+        return loadAll().then(async (records) => {
+          const { overdue, today: dueToday } = briefingTasks(records.filter((r): r is Task => r.type === 'task' && !r.purged));
+          await showBriefing(overdue.length, dueToday.length);
+          return true;
+        });
+      }
       case 'stop-sound':
         return p.sound.stop().then(() => true);
       case 'test-reminder':

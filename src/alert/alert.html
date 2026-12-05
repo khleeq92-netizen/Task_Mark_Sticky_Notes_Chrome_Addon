@@ -28,6 +28,15 @@
   :root[data-theme='dark'] .when { color: color-mix(in srgb, var(--accent) 60%, white); }
   .desc { margin: 6px 0 0; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
   .actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .briefing h2 { font-size: 16px; }
+  .b-list { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+  .b-list li { display: flex; align-items: center; gap: 8px; padding: 6px 4px; border-top: 1px solid var(--line); }
+  .b-list li:first-child { border-top: 0; }
+  .b-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .b-when { font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .b-list li.late .b-when { color: #c92a2a; font-weight: 600; }
+  .tick { flex: none; width: 18px; height: 18px; border: 2px solid var(--muted); border-radius: 50%; background: transparent; padding: 0; }
+  .tick:hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent); }
   .snooze { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; color: var(--muted); font-size: 12px; }
   button { font: inherit; cursor: pointer; border-radius: 8px; }
   .btn { padding: 6px 12px; border: 1px solid var(--line); background: var(--card); color: var(--text); font-weight: 600; }
