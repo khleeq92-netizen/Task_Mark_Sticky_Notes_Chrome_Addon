@@ -381,6 +381,41 @@ try {
   check('highlighting text saves it and restores it after a reload', marked === 'Some text' && !!hlNote && restored === 'Some text', hlNote?.title ?? '');
   await hlPage.close();
 
+  // ---- copying: the Copy note button, and copying from a floating note on a page that blocks copying ----
+  await browser.defaultBrowserContext().overridePermissions(`chrome-extension://${id}`, ['clipboard-read', 'clipboard-write', 'clipboard-sanitized-write']);
+  await browser.defaultBrowserContext().overridePermissions(base, ['clipboard-read', 'clipboard-write', 'clipboard-sanitized-write']);
+  const copyHub = await browser.newPage();
+  const someNote = (await records()).find((r) => r.type === 'note' && !r.deletedAt && r.text.trim());
+  await copyHub.goto(`chrome-extension://${id}/app.html#/notes/${someNote.id}`);
+  await until(() => copyHub.evaluate(() => !!document.querySelector('button[aria-label="Copy note"]')));
+  await copyHub.evaluate(() => navigator.clipboard.writeText('OLD'));
+  await copyHub.click('button[aria-label="Copy note"]');
+  const copiedNote = await until(() => copyHub.evaluate(() => navigator.clipboard.readText()).then((t) => (t !== 'OLD' ? t : null)));
+  check('Copy note puts the note on the clipboard', !!copiedNote && copiedNote.includes(someNote.text.trim().split('\n')[0]));
+  await copyHub.close();
+
+  const blocker = await browser.newPage();
+  await blocker.goto(`${base}/blocks-copy`);
+  await blocker.evaluate(() => {
+    document.addEventListener('copy', (e) => e.preventDefault(), true);
+    document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') e.preventDefault(); }, true);
+  });
+  await blocker.bringToFront();
+  const blockTab = await sw(async () => (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0]?.id);
+  await until(() => sw((tabId) => chrome.tabs.sendMessage(tabId, { type: 'jh-ping' }).catch(() => null), blockTab));
+  await sw((tabId) => chrome.tabs.sendMessage(tabId, { type: 'jh-new-note', text: '' }), blockTab);
+  await until(() => blocker.evaluate(() => !!document.querySelector('jot-hub-notes')?.shadowRoot?.querySelector('.body')));
+  await blocker.evaluate(() => navigator.clipboard.writeText('OLD'));
+  await blocker.evaluate(() => document.querySelector('jot-hub-notes').shadowRoot.querySelector('.body').focus());
+  await blocker.keyboard.type('Copy me please');
+  await blocker.keyboard.down('Control');
+  await blocker.keyboard.press('KeyA');
+  await blocker.keyboard.press('KeyC');
+  await blocker.keyboard.up('Control');
+  const copiedFromPage = await until(() => blocker.evaluate(() => navigator.clipboard.readText()).then((t) => (t !== 'OLD' ? t : null)));
+  check('copying from a floating note works even on a page that blocks copying', copiedFromPage === 'Copy me please', JSON.stringify(copiedFromPage));
+  await blocker.close();
+
   // ---- sync stays off (and harmless) without an account ----
   const status = await sw(async () => (await chrome.storage.local.get('local:syncStatus'))['local:syncStatus'] ?? { state: 'off' });
   check('cloud sync is off until the user signs in', status.state === 'off');

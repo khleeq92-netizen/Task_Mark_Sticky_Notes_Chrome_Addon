@@ -7,7 +7,7 @@ import { friendlyDate, friendlyTime, timeAgo } from '../core/dates';
 import { exportNote, printNote } from '../core/exporters';
 import { countdown, FOCUS, formatDuration, type FocusState } from '../core/focus';
 import { platform } from '../platform';
-import { hostOf, normalizeUrl, noteTitle, scopeLabel } from '../core/notes';
+import { escapeHtml, hostOf, normalizeUrl, noteTitle, scopeLabel } from '../core/notes';
 import { bindEditor, editorText, FONT_SIZES, pickImages, runCommand, type RichCommand } from '../core/richtext';
 import { sanitizeHtml } from '../core/sanitize';
 import { displayStatus, PRIORITY_LABEL, RECURRENCE_LABEL, REMINDER_OPTIONS, STATUS_LABEL, subtaskProgress } from '../core/tasks';
@@ -132,6 +132,27 @@ export function NoteCard({ note, active, onOpen, selected }: { note: Note; activ
   );
 }
 
+/** Puts the whole note on the clipboard, as plain text and as formatted text. */
+export async function copyNote(note: Note) {
+  const title = note.title.trim();
+  const text = [title, note.text.trim()].filter(Boolean).join('\n\n');
+  const html = `${title ? `<h2>${escapeHtml(title)}</h2>` : ''}${sanitizeHtml(note.html)}`;
+  if (!text && !/<img\b/i.test(note.html)) return toast('This note is empty.');
+  try {
+    if (typeof ClipboardItem !== 'undefined') {
+      await navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob([text], { type: 'text/plain' }), 'text/html': new Blob([html], { type: 'text/html' }) })]);
+    } else await navigator.clipboard.writeText(text);
+    toast('Note copied');
+  } catch {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast('Note copied');
+    } catch {
+      toast('Could not copy. Select the text in the note and press Cmd/Ctrl+C.');
+    }
+  }
+}
+
 export function NoteEditor({ id, onBack }: { id: string; onBack: () => void }) {
   const data = useData();
   const now = useNow();
@@ -164,6 +185,7 @@ export function NoteEditor({ id, onBack }: { id: string; onBack: () => void }) {
         <header className="editor-head">
           {!focus && <IconButton label="Back to list" onClick={onBack} className="only-narrow"><ArrowLeft size={18} /></IconButton>}
           <input className="editor-title" value={note.title} placeholder="Title" aria-label="Note title" onChange={(e) => set({ title: e.target.value })} />
+          <IconButton label="Copy note" onClick={() => void copyNote(note)}><Copy size={17} /></IconButton>
           <IconButton label={note.pinned ? 'Unpin' : 'Pin'} active={note.pinned} onClick={() => set({ pinned: !note.pinned })}><Pin size={17} /></IconButton>
           <IconButton label={note.favorite ? 'Remove from favorites' : 'Add to favorites'} active={note.favorite} onClick={() => set({ favorite: !note.favorite })}><Star size={17} /></IconButton>
           <IconButton label={focus ? 'Exit focus mode (Esc)' : 'Focus mode'} active={focus} onClick={() => setFocus(!focus)}>{focus ? <Minimize2 size={17} /> : <Maximize2 size={17} />}</IconButton>
@@ -171,6 +193,7 @@ export function NoteEditor({ id, onBack }: { id: string; onBack: () => void }) {
             label="More"
             icon={<MoreHorizontal size={18} />}
             items={[
+              { label: 'Copy note', icon: <Copy size={15} />, run: () => void copyNote(note) },
               { label: 'Print', icon: <Printer size={15} />, run: () => printNote(note) },
               { label: 'Export as Markdown', icon: <Download size={15} />, run: () => exportNote(note, 'md') },
               { label: 'Export as HTML', icon: <Download size={15} />, run: () => exportNote(note, 'html') },

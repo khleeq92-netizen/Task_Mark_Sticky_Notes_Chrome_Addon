@@ -115,10 +115,75 @@ function ensureLayer(): HTMLElement {
   root.append(h('style', { text: CSS }));
   layer = h('div', { class: 'layer' });
   root.append(layer);
-  // Typing in a note must not trigger the page's own keyboard shortcuts.
-  for (const type of ['keydown', 'keyup', 'keypress']) host.addEventListener(type, (e) => e.stopPropagation());
+  // Typing, copying, selecting or right-clicking in a note must not reach the page:
+  // many sites rewrite or block copies, block text selection or the context menu.
+  for (const type of ['keydown', 'keyup', 'keypress', 'copy', 'cut', 'paste', 'selectstart', 'contextmenu']) host.addEventListener(type, (e) => e.stopPropagation());
+  guardClipboard(root, host);
   document.documentElement.append(host);
   return layer;
+}
+
+/** What is selected inside our notes: in a text field, or in a note's text. */
+function noteSelection(root: ShadowRoot): { text: string; html: string; field: HTMLInputElement | HTMLTextAreaElement | null } {
+  const active = root.activeElement;
+  if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) {
+    const start = active.selectionStart ?? 0;
+    const end = active.selectionEnd ?? 0;
+    return { text: active.value.slice(start, end), html: '', field: active };
+  }
+  const selection: Selection | null = (root as any).getSelection?.() ?? document.getSelection();
+  if (!selection?.rangeCount || selection.isCollapsed) return { text: '', html: '', field: null };
+  const range = selection.getRangeAt(0);
+  if (!root.contains(range.commonAncestorContainer)) return { text: '', html: '', field: null };
+  const box = document.createElement('div');
+  box.append(range.cloneContents());
+  return { text: selection.toString(), html: sanitizeHtml(box.innerHTML), field: null };
+}
+
+function deleteSelection(field: HTMLInputElement | HTMLTextAreaElement | null) {
+  if (field) {
+    field.setRangeText('', field.selectionStart ?? 0, field.selectionEnd ?? 0, 'end');
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  } else document.execCommand('delete');
+}
+
+/**
+ * Copy and cut from notes fill the clipboard themselves, so a page that rewrites
+ * copies (it cannot see the selection inside our notes, and would leave the
+ * clipboard empty) or blocks them does not break copying.
+ */
+function guardClipboard(root: ShadowRoot, host: HTMLElement) {
+  const onCopy = (event: ClipboardEvent, cut: boolean) => {
+    const picked = noteSelection(root);
+    if (!picked.text || !event.clipboardData) return;
+    event.clipboardData.setData('text/plain', picked.text);
+    if (picked.html) event.clipboardData.setData('text/html', picked.html);
+    event.preventDefault();
+    event.stopPropagation();
+    if (cut) deleteSelection(picked.field);
+  };
+  root.addEventListener('copy', (e) => onCopy(e as ClipboardEvent, false));
+  root.addEventListener('cut', (e) => onCopy(e as ClipboardEvent, true));
+
+  // A page that cancels Ctrl/Cmd+C or X stops the copy event from happening at all:
+  // then copy through the Clipboard API instead.
+  host.addEventListener('keydown', (event) => {
+    const key = event.key.toLowerCase();
+    if (!event.defaultPrevented || !(event.ctrlKey || event.metaKey) || event.altKey || (key !== 'c' && key !== 'x')) return;
+    const picked = noteSelection(root);
+    if (!picked.text) return;
+    const write = async () => {
+      try {
+        if (picked.html && typeof ClipboardItem !== 'undefined') {
+          await navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob([picked.text], { type: 'text/plain' }), 'text/html': new Blob([picked.html], { type: 'text/html' }) })]);
+        } else await navigator.clipboard.writeText(picked.text);
+        if (key === 'x') deleteSelection(picked.field);
+      } catch {
+        toast('This page does not allow copying. Open the note in Task-Mark-stickynote to copy it.');
+      }
+    };
+    void write();
+  });
 }
 
 function toast(message: string, undo?: () => void) {

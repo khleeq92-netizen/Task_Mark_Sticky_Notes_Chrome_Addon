@@ -12,7 +12,7 @@ Works in Chrome on **Windows and macOS** (same package for both). Requires Chrom
 
 You can install from the ZIP or from the `dist/` folder — they contain the same build.
 
-1. Unzip `task-mark-stickynote-extension-v2.4.0.zip` to a folder you will keep (for example `Documents/Task-Mark-stickynote`).
+1. Unzip `task-mark-stickynote-extension-v2.4.1.zip` to a folder you will keep (for example `Documents/Task-Mark-stickynote`).
    Or skip this and use the `dist/` folder inside this project.
 2. Open `chrome://extensions` in Chrome.
 3. Turn on **Developer mode** (top right).
@@ -41,6 +41,7 @@ The steps are identical on Windows and Mac. To update later, replace the folder'
 - **Select several at once:** press **Select**, tick notes (or **Select all** of what the filters show) and move them to the trash in one go, with Undo.
 - **Highlight on web pages:** select text and pick a colour (or right-click → Highlight selection). Highlights come back on every visit and are collected in a “Highlights” note for that page; click one to recolour or remove it.
 - **Float on web pages:** attach a note to one page, a whole site, or every website. Floating notes can be dragged, resized, minimized, recolored and edited in place.
+- **Copy note** button (and Ctrl/Cmd+C) puts the note on the clipboard as plain and formatted text. Copying from floating notes works even on sites that block or rewrite copies.
 - Focus mode (full-screen, distraction-free), print, and export as Markdown, HTML or text.
 - Save any note as a template.
 
@@ -188,6 +189,6 @@ The extension does not read page content or browsing history. The content script
 ## Test status
 
 - 66 unit tests pass.
-- 49 end-to-end checks pass against the built extension (Chrome 157 on macOS, Chromium on Linux): service worker, commands, alarms, floating notes (create, type, format, drag, reload, per-page scoping), quick task, reminder scheduling, the reminder pop-up window, chime, snooze and test reminder, hub/popup/side-panel pages, side-panel open/close tracking, live shortcuts list, dialogs that scroll, pasted screenshots, smart quick-add, board, focus timer, morning briefing, highlights, live updates between hub and page.
+- 51 end-to-end checks pass against the built extension (Chrome 157 on macOS, Chromium on Linux): service worker, commands, alarms, floating notes (create, type, format, drag, reload, per-page scoping), quick task, reminder scheduling, the reminder pop-up window, chime, snooze and test reminder, hub/popup/side-panel pages, side-panel open/close tracking, live shortcuts list, dialogs that scroll, pasted screenshots, smart quick-add, board, focus timer, morning briefing, highlights, live updates between hub and page.
 - Cloud sync is covered by tests against a simulated cloud and by request-format tests. **It has not been run against a live Firebase project**, because that needs your credentials. After setup, follow the checklist at the end of [docs/FIREBASE_SETUP.md](docs/FIREBASE_SETUP.md).
 - Not run on Windows yet. Nothing in the extension is OS-specific, but it has only been executed on macOS.

@@ -8,7 +8,7 @@ For a build that syncs, also give it `firebase-settings.txt` (private; rename it
 
 ## What this is
 
-**Task-Mark-stickynote** is a Chrome extension (Manifest V3, React + TypeScript) for personal use on Chrome for **Windows and macOS**: sticky notes that float on web pages, a task manager with reminders, templates, backups, and optional cloud sync through the owner's own Firebase project. It is local-first and works fully offline and without an account. Version 2.4.0.
+**Task-Mark-stickynote** is a Chrome extension (Manifest V3, React + TypeScript) for personal use on Chrome for **Windows and macOS**: sticky notes that float on web pages, a task manager with reminders, templates, backups, and optional cloud sync through the owner's own Firebase project. It is local-first and works fully offline and without an account. Version 2.4.1.
 
 The owner wants complete, working features with few questions — no roadmaps, placeholders or mock features.
 
@@ -16,7 +16,7 @@ The owner wants complete, working features with few questions — no roadmaps, p
 
 Working and tested:
 - 66 unit tests pass (`npm test`).
-- 49 end-to-end checks pass against the built extension (`npm run e2e`), on macOS (Chrome 157) and Linux (Chromium). As root, e2e adds `--no-sandbox` automatically.
+- 51 end-to-end checks pass against the built extension (`npm run e2e`), on macOS (Chrome 157) and Linux (Chromium). As root, e2e adds `--no-sandbox` automatically.
 
 Verified live (14 Nov 2026):
 - **Cloud sync against the real Firebase project** `task-mark-stickynote` (Spark/free plan, separate from the owner's other projects). Email/password account created, records and a cloud backup uploaded (`users/<uid>/items`, `users/<uid>/backups`), and a second Chrome profile signed in with the same email received the data.
@@ -29,6 +29,7 @@ Not yet verified:
 - Whether the reminder window comes to the front when another app (not Chrome) is active; this depends on the OS. Printing, right-click menu items and the side-panel button have not been exercised by automation.
 
 Recent changes:
+- v2.4.1 copying: `bindEditor` (src/core/richtext.ts) handles copy/cut itself (plain + sanitized HTML) with a Clipboard API fallback if no copy event follows Ctrl/Cmd+C/X; floating notes stop copy/cut/paste/selectstart/contextmenu at the shadow host and `guardClipboard` (src/content/index.ts) fills the clipboard even on pages that rewrite or cancel copies. "Copy note" button + menu item (`copyNote` in components.tsx). The owner's original report ("copy not working in the popup") turned out to be cleared by a browser restart.
 - v2.4.0, five productivity features:
   - **Smart quick-add** `src/core/quickadd.ts` (`parseQuickAdd`, local parsing, no AI; dates/times/!priority/#tags/@category/repeats; quoted text protected; day-first dates unless the browser is en-US). Used in Tasks and Calendar quick-add (live preview + Tips dialog, `planner.tsx`) and the page quick-task form.
   - **Morning briefing** `briefingPlan`/`briefingTasks` in `src/core/alerts.ts`; background `checkBriefing` (alarm `briefing`, also on startup and hourly maintenance; device-local `local:briefing` {enabled,time} and `local:briefingShown`). Shown in the alert window as item `briefing`. Snooze adds `SNOOZE_LATER` (Tomorrow morning / Next week via `snoozeUntil`).
@@ -51,7 +52,7 @@ Needs Node.js 20+.
 
 - `npm install`
 - `npm run build` → `dist/` (load this folder via `chrome://extensions` → Developer mode → Load unpacked)
-- `npm run package` → `task-mark-stickynote-extension-v2.4.0.zip`
+- `npm run package` → `task-mark-stickynote-extension-v2.4.1.zip`
 - `npm test`, `npm run typecheck`, `npm run e2e`, `npm run check` (all of them)
 - `node scripts/bundle-source.mjs` → regenerates the `handoff/` files
 

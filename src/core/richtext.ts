@@ -197,17 +197,69 @@ export function bindEditor(editor: HTMLElement, onChange: () => void, notify?: (
     }
     void insertImages(editor, event.dataTransfer.files, notify, at);
   };
+  // Copy and cut fill the clipboard themselves (plain text + formatted), so the
+  // note always ends up on the clipboard as the user sees it. If the browser's
+  // own copy does not happen (another extension or the page cancelled the key),
+  // a short moment later the Clipboard API is used instead.
+  let copiedAt = 0;
+  const selected = () => {
+    const selection = selectionIn(editor);
+    if (!selection?.rangeCount || selection.isCollapsed) return null;
+    const range = selection.getRangeAt(0);
+    if (!editor.contains(range.commonAncestorContainer)) return null;
+    const box = document.createElement('div');
+    box.append(range.cloneContents());
+    const text = selection.toString();
+    return text || box.querySelector('img') ? { text, html: sanitizeHtml(box.innerHTML) } : null;
+  };
+  const onCopy = (event: ClipboardEvent) => {
+    const picked = selected();
+    if (!picked || !event.clipboardData) return;
+    event.clipboardData.setData('text/plain', picked.text);
+    event.clipboardData.setData('text/html', picked.html);
+    event.preventDefault();
+    event.stopPropagation();
+    copiedAt = Date.now();
+    if (event.type === 'cut') exec('delete');
+  };
+  const onKeyDown = (event: KeyboardEvent) => {
+    const key = event.key.toLowerCase();
+    if (!(event.ctrlKey || event.metaKey) || event.altKey || (key !== 'c' && key !== 'x')) return;
+    const picked = selected();
+    if (!picked) return;
+    const pressedAt = Date.now();
+    setTimeout(async () => {
+      if (copiedAt >= pressedAt) return; // the normal copy worked
+      try {
+        if (typeof ClipboardItem !== 'undefined') {
+          await navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob([picked.text], { type: 'text/plain' }), 'text/html': new Blob([picked.html], { type: 'text/html' }) })]);
+        } else await navigator.clipboard.writeText(picked.text);
+        if (key === 'x') {
+          editor.focus();
+          exec('delete');
+        }
+      } catch {
+        notify?.('Could not copy here. Use the note’s Copy button instead.');
+      }
+    }, 120);
+  };
   editor.addEventListener('click', onClick);
   editor.addEventListener('input', onInput);
   editor.addEventListener('paste', onPaste);
   editor.addEventListener('dragover', onDragOver);
   editor.addEventListener('drop', onDrop);
+  editor.addEventListener('copy', onCopy);
+  editor.addEventListener('cut', onCopy);
+  editor.addEventListener('keydown', onKeyDown);
   return () => {
     editor.removeEventListener('click', onClick);
     editor.removeEventListener('input', onInput);
     editor.removeEventListener('paste', onPaste);
     editor.removeEventListener('dragover', onDragOver);
     editor.removeEventListener('drop', onDrop);
+    editor.removeEventListener('copy', onCopy);
+    editor.removeEventListener('cut', onCopy);
+    editor.removeEventListener('keydown', onKeyDown);
   };
 }
 
